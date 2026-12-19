@@ -2,10 +2,14 @@
 
 **A JavaScript regular expression engine that cannot be frozen.**
 
+**Try it:** the demo page (`docs/`) runs a ReDoS attack through the built-in `RegExp` and through Steady side by
+side. Run it locally with any static server from the repository root, for example
+`npx serve .` and open `/docs/`, or see the live link in the submission.
+
 **Discipline: Precision.**
 
 ```
-npm test          # runs the full suite: 156 tests, about 10 seconds, no dependencies to install
+npm test          # runs the full suite: 179 tests, about 10 seconds, no dependencies to install
 ```
 
 Requires Node.js 22 or newer (developed and tested on Node 26). There is nothing to install: Steady uses only
@@ -87,14 +91,15 @@ far beyond hand-written examples.
 |---|---|
 | `test/differential.test.js` | 4,000 grammar-generated patterns × 6 texts × several `lastIndex` values, plus 4,000 patterns of random token soup. Every observable result must equal the built-in `RegExp`'s: syntax error or not, match, groups, index, indices, lastIndex, and replace/split/match/matchAll/search output. Seeded, so any failure replays exactly. Long runs: `DIFF_SEEDS=200000 npm test`. |
 | `test/redos.test.js` | Each attack above on 100,000 characters stays under the proven step bound; doubling the attack exactly doubles the work; a megabyte against `^(a+)+$` finishes; the bound holds for 2,000 random patterns. Work is counted in VM steps, not milliseconds, so these tests cannot flake on a slow machine. |
-| `test/semantics.test.js` | 90 hand-written cases for the rules that are easy to get wrong, each with its expected value written out (not computed) and also checked against RegExp. |
+| `test/semantics.test.js` | 106 hand-written cases for the rules that are easy to get wrong, each with its expected value written out (not computed) and also checked against RegExp. |
 | `test/hostile.test.js` | Empty and 5-million-character texts, 5,000-way alternations, nesting 100,000 deep, huge repetition counts, every limit, odd-typed inputs (`null`, numbers, objects, Symbols), lone surrogates, NUL, and 20,000 patterns of random UTF-16 soup that must never crash. |
 | `test/modifiers.test.js` | ES2025 flag modifiers `(?i:…)`, `(?-i:…)`, `(?m:…)`, `(?s:…)`. |
 | `test/v8-deviations.test.js` | Four places where V8 disagrees with the ECMAScript specification (below). |
 | `test/cli.test.js` | The command-line tool, run as a real process. |
 
-During development the differential test also ran on **520,000 random patterns** (seeds 1 to 20,000 and 100,000 to 600,000).
-It found two real bugs in Steady, both fixed and now covered by tests (see "Decisions").
+During development the differential test also ran on **820,000 random patterns**, the last 320,000 of them
+with lookarounds, ending with zero differences. Along the way it found two real bugs in Steady, both fixed and
+now covered by tests (see "Decisions"), and the four V8 bugs below.
 
 ### Edge cases covered
 
@@ -132,7 +137,7 @@ These are refused with a clear `SyntaxError` whose `code` says why. Nothing else
 | Programs over 50,000 instructions or 200,000 matcher states | `"too-large"` | Bounds memory and the constant in the linear time. |
 
 Speed is the other honest limit. Steady is an interpreter written in JavaScript, and V8's `RegExp` compiles
-to machine code, so on ordinary, non-hostile work Steady is 30 to 60 times slower
+to machine code, so on ordinary, non-hostile work Steady is 40 to 60 times slower
 (`node bench/speed.js`: 1 MB of text in 30 to 400 ms, depending on the pattern). Steady's guarantee is that it is
 never *catastrophically* slow, not that it is the fastest.
 

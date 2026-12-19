@@ -39,6 +39,13 @@ is **linear in the length of the text, for every pattern and every input**. Same
 the match, every capture group, named groups, `index`, `lastIndex`, `indices` (`d` flag), and the
 results of `replace`, `split`, `match`, `matchAll` and `search`.
 
+It supports all of JavaScript's regex syntax except backreferences, **including lookahead and lookbehind**
+with their captures, Unicode property escapes, case-insensitive Unicode matching, named and duplicate named
+groups, ES2025 flag modifiers and the web-compatibility (Annex B) syntax. Of 14,703 valid patterns from the
+test generator, Steady runs 99.4%. V8's own experimental linear-time engine
+(`node --enable-experimental-regexp-engine`, flag `l`) accepts 30.5% of them: it refuses the `i` flag,
+`\p{…}`, modifiers and most lookarounds.
+
 ```js
 import { SteadyRegExp } from "./src/index.js";
 
@@ -106,6 +113,10 @@ Each line has tests behind it.
   `\101`, `\8`, `[\d-z]`, `\k` with no named groups, `\u{2}` meaning `uu`.
 - **ES2025 features:** duplicate named groups in different alternatives, flag modifier groups.
 - **`lastIndex`** is converted like the spec's ToLength (`-5`, `NaN`, `"1"`, `1.9`, `Infinity`, objects).
+- **Lookarounds:** a lookahead's groups come from its first match and are never backtracked into; lookbehind
+  matches right to left, so in `/(?<=(\d+)(\d+))$/` on `"1053"` the second group is greedy first
+  (`"1"`, `"053"`); groups in a negative lookaround are always `undefined`; Annex B quantified lookaheads
+  (`(?=(a))*`); lookarounds nested in lookarounds and inside loops.
 - **Syntax errors:** everything `RegExp` rejects, Steady rejects, as a `SyntaxError` with a RegExp-style message.
 
 ### What Steady does not handle
@@ -115,7 +126,6 @@ These are refused with a clear `SyntaxError` whose `code` says why. Nothing else
 | Not supported | `code` | Why |
 |---|---|---|
 | Backreferences `\1`, `\k<name>` | `"unsupported"` | Matching with backreferences is NP-hard; no linear-time engine supports them. |
-| Lookahead and lookbehind `(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)` | `"unsupported"` | Possible in linear time (see "What's next"), not done yet. |
 | The `v` flag (Unicode sets) | `"unsupported"` | Not done yet. |
 | Repetition counts above 1,000 (`a{1001}`) | `"too-large"` | Each repetition is a copy in the compiled program. RE2 uses the same limit. |
 | Groups nested more than 500 deep | `"too-large"` | Keeps the parser's recursion bounded. |
@@ -159,7 +169,16 @@ pattern ──parse.js──▶ syntax tree ──compile.js──▶ program �
   so matching never thinks about case.
 - **`src/compile.js`** turns the tree into a small instruction set: `set` (test one character), `split`
   (try two paths, in priority order), `jmp`, `save` (record a capture position), `reset` (clear the
-  captures of a loop body), `mark`/`check` (the empty-iteration rule), `assert` (`^ $ \b \B`) and `match`.
+  captures of a loop body), `mark`/`check` (the empty-iteration rule), `assert` (`^ $ \b \B`), `look`
+  (a lookaround, answered from a table) and `match`.
+- **Lookarounds** follow Barrière and Pit-Claudel, *Linear Matching of JavaScript Regular Expressions*
+  (PLDI 2024). Before matching, each lookaround gets one pass over the whole text that records, for every
+  position, whether it holds there: a lookahead's body is compiled *backwards* and run from the end of the
+  text, so "a match of the body starts here" becomes "the reversed body ends here"; a lookbehind runs forwards.
+  Nested lookarounds are computed innermost first. During matching a lookaround is then a table lookup.
+  Groups inside a positive lookaround are filled in after the match: the body is run once more, anchored where
+  the winning path tested it (backwards for a lookbehind, which is how the spec defines lookbehind matching).
+  The tables are cached per text, so a global loop, `split` or `matchAll` over the same text builds them once.
 - **`src/vm.js`** is a Pike VM, the technique behind RE2 and Rust's `regex`. A backtracking engine follows one
   path at a time and may revisit the same (instruction, position) pair exponentially often. The Pike VM moves
   all paths forward together, one character at a time, keeping at most one thread per state, so each character
@@ -223,8 +242,5 @@ test/                the suite; test/support has the random generators and the c
 
 ## What's next
 
-- **Lookahead and lookbehind in linear time.** Barrière and Pit-Claudel (PLDI 2024, *Linear Matching of
-  JavaScript Regular Expressions*) show how: compute, for each lookaround, in one extra pass over the text,
-  whether it holds at each position.
 - **The `v` flag:** class set operations and string properties.
 - **Speed:** a lazily built DFA for the common case of "does it match, and where", with the Pike VM only for captures.

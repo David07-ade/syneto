@@ -101,6 +101,33 @@ const CASES = [
   ["[\\d-z]", "", "-", ["-"], 0],
   ["[\\b]", "", "\b", ["\b"], 0],
   ["\\0", "", "\0", ["\0"], 0],
+  // Lookahead and lookbehind.
+  ["a(?=b)", "", "ab", ["a"], 0],
+  ["a(?!b)", "", "abac", ["a"], 2],
+  ["(?<=\\$)\\d+", "", "cost $42", ["42"], 6],
+  ["(?<!\\$)\\b\\d+", "", "$42 and 17", ["17"], 8],
+  ["^(?=.*\\d)(?=.*[a-z]).{8,}$", "", "password1", ["password1"], 0],
+  ["^(?=.*\\d)(?=.*[a-z]).{8,}$", "", "password", null],
+  // A lookahead's groups come from its first match, and it never backtracks into them.
+  ["(?=(\\d+))\\d", "", "x123", ["1", "123"], 1],
+  ["(?=(a+))a*b\\b", "", "aaab", ["aaab", "aaa"], 0],
+  // Lookbehind matches right to left, so the rightmost group is greedy first.
+  ["(?<=(\\d+)(\\d+))$", "", "1053", ["", "1", "053"], 4],
+  ["(?<=(\\d+?)(\\d+))$", "", "1053", ["", "1", "053"], 4],
+  ["(?<=([ab])+)c", "", "abc", ["c", "a"], 2],
+  // Groups in a negative lookaround are always undefined.
+  ["(?!(b))a", "", "a", ["a", undefined], 0],
+  // Annex B: a quantified lookahead. With * it runs zero times, so its group stays undefined.
+  ["(?=(a))*b", "", "ab", ["b", undefined], 1],
+  ["(?=(a))+", "", "ab", ["", "a"], 0],
+  // Nested lookarounds, and lookarounds inside loops reset with the loop.
+  ["(?<=(?<!b)a)c", "", "bacac", ["c"], 4],
+  ["(?:(?=(\\w))\\w)+", "", "ab", ["ab", "b"], 0],
+  ["(?:(?=(a))a|b)+", "", "ab", ["ab", undefined], 0],
+  ["(?<=\\u{1F600})x", "u", "😀x", ["x"], 2],
+  ["(?<=.)x", "u", "😀x", ["x"], 2],
+  ["(?<=^.)x", "u", "😀x", ["x"], 2],
+  ["(?<=^.)x", "", "😀x", null],
   // Escapes.
   ["\\cJ", "", "\n", ["\n"], 0],
   ["\\x41\\u0042", "", "AB", ["AB"], 0],

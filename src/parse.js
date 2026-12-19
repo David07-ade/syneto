@@ -2,9 +2,9 @@
 // Parser: pattern source -> syntax tree, following ECMAScript 2025 section 22.2.1 and the web
 // compatibility grammar of Annex B.1.2 (which applies when the `u` flag is off).
 //
-// Every syntax error the built-in RegExp would raise is raised here too. Features that are valid
-// but cannot be matched in linear time (backreferences, lookaround) are parsed in full first and
-// rejected only at the end, so a pattern with a real syntax error always reports the syntax error.
+// Every syntax error the built-in RegExp would raise is raised here too. Backreferences, which are
+// valid but cannot be matched in linear time, are parsed in full first and rejected only at the end,
+// so a pattern with a real syntax error always reports the syntax error.
 import { RegexError } from "./errors.js";
 import {
   CharSet, caseClose, DIGITS, SPACES, LINE_TERMINATORS, MAX_BMP, MAX_CODE_POINT, wordChars, propertySet,
@@ -21,10 +21,14 @@ export const MAX_DEPTH = 500;
  *   | { type: "seq", items: Node[] }
  *   | { type: "alt", alts: Node[] }
  *   | { type: "group", index: number | null, body: Node }
- *   | { type: "repeat", min: number, max: number, greedy: boolean, body: Node, firstGroup: number, lastGroup: number }
+ *   | { type: "repeat", min: number, max: number, greedy: boolean, body: Node,
+ *       firstGroup: number, lastGroup: number, firstLook: number, lastLook: number }
  *   | { type: "assert", kind: "start" | "end", multiline: boolean }
  *   | { type: "assert", kind: "word" | "notword", word: CharSet }
- *   | { type: "look" }} Node
+ *   | { type: "look", id: number, ahead: boolean, negative: boolean, body: Node,
+ *       firstGroup: number, lastGroup: number, firstLook: number, lastLook: number }} Node
+ *   firstGroup..lastGroup and firstLook..lastLook: the capture groups and lookarounds inside the body
+ *   (empty ranges when last < first). Lookaround ids count from 0 in pattern order, like groups.
  * @typedef {{ i: boolean, m: boolean, s: boolean, path: Array<[number, number]> }} Ctx
  *   i/m/s can change inside a modifier group such as (?i:...); path locates the current alternative.
  */
@@ -88,6 +92,7 @@ class Parser {
     // With u, \k is always a named reference; without u, only if some group is named.
     this.namedRefs = flags.u || scan.named;
     this.groupCount = 0;
+    this.lookCount = 0;
     /** @type {Array<{ name: string, index: number, path: Array<[number, number]> }>} */
     this.names = [];
     /** @type {string[]} names used by \k<name>, checked once all groups are known */
@@ -105,7 +110,7 @@ class Parser {
       if (!this.names.some((n) => n.name === ref)) this.fail("Invalid named capture referenced");
     }
     if (this.refused) throw new RegexError(this.src, this.flagText, this.refused.reason, this.refused.code);
-    return { ast, groupCount: this.groupCount, names: this.names.map(({ name, index }) => ({ name, index })) };
+    return { ast, groupCount: this.groupCount, lookCount: this.lookCount, names: this.names.map(({ name, index }) => ({ name, index })) };
   }
 
   /** @param {string} reason @returns {never} */
@@ -166,22 +171,27 @@ class Parser {
     if (this.eat("$")) return this.noQuantifier({ type: "assert", kind: "end", multiline: ctx.m });
     if (this.eat("\\b")) return this.noQuantifier({ type: "assert", kind: "word", word: wordChars(this.u, ctx.i) });
     if (this.eat("\\B")) return this.noQuantifier({ type: "assert", kind: "notword", word: wordChars(this.u, ctx.i) });
+    const groupsBefore = this.groupCount;
+    const looksBefore = this.lookCount;
     const look = ["(?=", "(?!", "(?<=", "(?<!"].find((s) => this.src.startsWith(s, this.pos));
     if (look) {
       this.pos += look.length;
       this.enter();
-      this.disjunction(ctx);
+      const id = this.lookCount++;
+      const body = this.disjunction(ctx);
       if (!this.eat(")")) this.fail("Unterminated group");
       this.depth--;
-      this.reject("Lookahead and lookbehind assertions");
       /** @type {Node} */
-      const node = { type: "look" };
+      const node = {
+        type: "look", id, ahead: look.length === 3, negative: look.endsWith("!"), body,
+        firstGroup: groupsBefore + 1, lastGroup: this.groupCount, firstLook: id + 1, lastLook: this.lookCount - 1,
+      };
       // Annex B lets a lookahead (not a lookbehind) take a quantifier when u is off.
-      return !this.u && look.length === 3 ? this.quantifier(node, 0, 0) : this.noQuantifier(node);
+      if (this.u || look.length === 4) return this.noQuantifier(node);
+      return this.quantifier(node, groupsBefore + 1, this.groupCount, looksBefore, this.lookCount - 1);
     }
-    const before = this.groupCount;
     const atom = this.atom(ctx);
-    return this.quantifier(atom, before + 1, this.groupCount);
+    return this.quantifier(atom, groupsBefore + 1, this.groupCount, looksBefore, this.lookCount - 1);
   }
 
   /** An assertion: a quantifier right after it is an error. @param {Node} node */
@@ -211,8 +221,13 @@ class Parser {
     return { min, max, length: m[0].length };
   }
 
-  /** @param {Node} atom @param {number} firstGroup @param {number} lastGroup @returns {Node} */
-  quantifier(atom, firstGroup, lastGroup) {
+  /**
+   * @param {Node} atom
+   * @param {number} firstGroup @param {number} lastGroup groups inside the atom
+   * @param {number} firstLook @param {number} lastLook lookarounds inside the atom
+   * @returns {Node}
+   */
+  quantifier(atom, firstGroup, lastGroup, firstLook, lastLook) {
     const c = this.peek();
     let min;
     let max;
@@ -234,7 +249,7 @@ class Parser {
     if (min > MAX_REPEAT || (max !== Infinity && max > MAX_REPEAT)) {
       this.refused ??= { reason: `repetition counts above ${MAX_REPEAT} are over Steady's size limit`, code: "too-large" };
     }
-    return { type: "repeat", min, max, greedy, body: atom, firstGroup, lastGroup };
+    return { type: "repeat", min, max, greedy, body: atom, firstGroup, lastGroup, firstLook, lastLook };
   }
 
   enter() {

@@ -70,8 +70,8 @@ test("a pattern that would compile past the program limit is refused", () => {
   assert.equal(code(() => new SteadyRegExp("x".repeat(MAX_PROGRAM + 1))), "too-large");
 });
 
-test("backreferences and lookaround are refused with a reason, and only once the whole pattern is valid", () => {
-  for (const p of ["(a)\\1", "(?<n>a)\\k<n>", "a(?=b)", "a(?!b)", "(?<=a)b", "(?<!a)b", "\\k<n>(?<n>a)"]) {
+test("backreferences are refused with a reason, and only once the whole pattern is valid", () => {
+  for (const p of ["(a)\\1", "(?<n>a)\\k<n>", "\\k<n>(?<n>a)", "(?=(a))\\1"]) {
     let error;
     try {
       new SteadyRegExp(p);
@@ -142,4 +142,26 @@ test("random code-unit soup never crashes: 20,000 patterns from the whole UTF-16
     assert.ok(["ok", "syntax", "unsupported", "too-large"].includes(result), `/${p}/${flags}: ${result}`);
   }
   assert.ok(counts.ok > 1000 && counts.syntax > 1000, JSON.stringify(counts));
+});
+
+test("lookarounds on hostile inputs stay linear: one table pass per lookaround", () => {
+  // Backtracking engines are as exposed inside a lookaround as outside it.
+  for (const [pattern, text] of [
+    ["^(?=(a+)+$)", "a".repeat(50_000) + "!"],
+    ["(?<=(a+)+)b", "a".repeat(50_000) + "c"],
+    ["^(?:(?!ab).)*$", "a".repeat(50_000) + "b"],
+    ["(?=(?=(?=a*b)a*)a*)x", "a".repeat(50_000)],
+  ]) {
+    const re = new SteadyRegExp(pattern);
+    re.test(text);
+    assert.ok(re.stats.steps <= (text.length + 2) * (re.stateCount + re.programSize), pattern);
+  }
+});
+
+test("lookaround tables are reused across a global loop over the same text", () => {
+  const re = new SteadyRegExp("(?<=\\$)\\d+(?=\\.)", "g");
+  const text = "$1. ".repeat(20_000);
+  const all = text.match(re);
+  assert.equal(all.length, 20_000);
+  assert.ok(re.stats.steps < 60 * text.length, `${re.stats.steps} steps: tables were rebuilt per match`);
 });

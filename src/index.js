@@ -47,7 +47,9 @@ export class SteadyRegExp {
     /** @private */ this._flags = [...FLAG_ORDER].filter((f) => flags.includes(f)).join("");
     const has = (/** @type {string} */ f) => this._flags.includes(f);
     const parsed = parse(source, { i: has("i"), m: has("m"), s: has("s"), u: has("u") }, flags);
-    /** @private */ this._program = compile(parsed.ast, parsed.groupCount, source, flags);
+    /** @private */ this._compiled = compile(parsed.ast, parsed.groupCount, parsed.lookCount, source, flags);
+    /** @private Lookaround tables for the last text seen: reused by split, matchAll and global loops. */
+    this._tableCache = { input: /** @type {string | null} */ (null), tables: /** @type {Uint8Array[]} */ ([]) };
     /** @private */ this._groupCount = parsed.groupCount;
     /** @private */ this._names = parsed.names;
     /** Writable, like RegExp's. Used by exec when the g or y flag is set. */
@@ -75,12 +77,63 @@ export class SteadyRegExp {
 
   /** Size of the compiled program. Matching costs at most a few visits per instruction per character. */
   get programSize() {
-    return this._program.prog.length;
+    return this._programs().reduce((n, p) => n + p.prog.length, 0);
   }
 
-  /** Distinct VM states: the bound on work per character (see vm.js). At least programSize. */
+  /** Distinct VM states over all programs: the bound on work per character (see vm.js). At least programSize. */
   get stateCount() {
-    return this._program.offset[this._program.prog.length];
+    return this._programs().reduce((n, p) => n + p.offset[p.prog.length], 0);
+  }
+
+  /** @private The main program and every lookaround program. */
+  _programs() {
+    const { main, looks } = this._compiled;
+    return [main, ...looks.flatMap((l) => (l.capture ? [l.exist, l.capture] : [l.exist]))];
+  }
+
+  /**
+   * @private For each lookaround, whether it holds at each position of the text: one scan per
+   * lookaround over the whole text, innermost first (a body may use the tables of lookarounds inside it).
+   * @param {string} input
+   */
+  _tables(input) {
+    const { looks, slots } = this._compiled;
+    if (looks.length === 0) return [];
+    const cache = this._tableCache;
+    if (cache.input === input) return cache.tables;
+    /** @type {Uint8Array[]} */
+    const tables = [];
+    for (let id = looks.length - 1; id >= 0; id--) {
+      const look = looks[id];
+      const table = new Uint8Array(input.length + 1);
+      run(look.exist, input, look.ahead ? input.length : 0, {
+        slotCount: slots, unicode: this.unicode, backward: look.ahead, tables, scan: table, stats: this.stats,
+      });
+      tables[id] = table;
+    }
+    cache.input = input;
+    cache.tables = tables;
+    return tables;
+  }
+
+  /**
+   * @private Fill in the groups inside positive lookarounds on the winning path. Each such lookaround
+   * recorded where it held; running its body there (backwards for a lookbehind) gives the groups,
+   * exactly as the spec's own lookaround matching would. Outer lookarounds come first, so the
+   * positions they record for lookarounds nested inside them are in place when those are reached.
+   * @param {Int32Array} slots @param {string} input @param {Uint8Array[]} tables
+   */
+  _fillLookarounds(slots, input, tables) {
+    const { looks, slots: slotCount, lookBase } = this._compiled;
+    for (const look of looks) {
+      if (!look.capture || slots[look.slot] < 0) continue;
+      const inner = run(look.capture, input, slots[look.slot], {
+        slotCount, unicode: this.unicode, sticky: true, backward: !look.ahead, tables, stats: this.stats,
+      });
+      if (!inner) continue; // cannot happen: the table said the body matches here
+      for (let s = 2 * look.firstGroup; s <= 2 * look.lastGroup + 1; s++) slots[s] = inner[s];
+      for (let id = look.firstLook; id <= look.lastLook; id++) slots[lookBase + id] = inner[lookBase + id];
+    }
   }
 
   toString() {
@@ -106,7 +159,12 @@ export class SteadyRegExp {
     if (this.unicode && lastIndex > 0 && isTrail(input.charCodeAt(lastIndex)) && isLead(input.charCodeAt(lastIndex - 1))) {
       lastIndex--;
     }
-    const slots = run(this._program, input, lastIndex, this.sticky, this.unicode, this.stats);
+    const tables = this._tables(input);
+    const found = run(this._compiled.main, input, lastIndex, {
+      slotCount: this._compiled.slots, unicode: this.unicode, sticky: this.sticky, tables, stats: this.stats,
+    });
+    const slots = found && Int32Array.from(found);
+    if (slots) this._fillLookarounds(slots, input, tables);
     if (!slots) {
       if (globalOrSticky) this.lastIndex = 0;
       return null;

@@ -61,7 +61,7 @@ function term(r, depth) {
   else if (roll < 0.7) atom = r.pick(RARE);
   else if (depth < 3) {
     // No (?i:) groups here: V8 handles them inconsistently (see README), so they get a metamorphic test instead.
-    const open = r.pick(["(", "(", "(?:", "(?<n1>", "(?<n2>", "(?m:", "(?s:", "(?-s:", "(?m-s:"]);
+    const open = r.pick(["(", "(", "(?:", "(?<n1>", "(?<n2>", "(?m:", "(?s:", "(?-s:", "(?m-s:", "(?=", "(?!", "(?<=", "(?<!"]);
     atom = open + randomPattern(r, depth + 1) + ")";
   } else atom = r.pick(LITERALS);
   if (r.chance(0.35)) {

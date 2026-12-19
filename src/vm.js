@@ -18,10 +18,21 @@
 // outermost first, whose current pass started before this position. A fresh outer pass means every
 // inner pass is fresh too, so k is a single number from 0 to the loop depth: the work per position
 // is still bounded, by the program size times (loop depth + 1).
+//
+// The same machine also runs backwards (reading the character before the position, for lookbehind
+// captures) and in "scan" mode: starting an attempt at every position and recording, for each
+// position, whether a match ends there. Scan mode is how a lookaround is answered for the whole
+// text in one pass (see compile.js).
 
 /**
  * @typedef {import("./compile.js").Inst} Inst
+ * @typedef {import("./compile.js").Program} Program
  * @typedef {{ steps: number }} Stats
+ * @typedef {{
+ *   slotCount: number, unicode: boolean, sticky?: boolean, backward?: boolean,
+ *   tables?: Uint8Array[], scan?: Uint8Array, stats?: Stats }} Options
+ *   tables: one per lookaround id, tables[id][p] = 1 if the lookaround's body matches at p.
+ *   scan: scan mode; receives scan[p] = 1 for every position p where a match ends.
  */
 
 const isLineTerminator = (/** @type {number} */ c) => c === 0x0a || c === 0x0d || c === 0x2028 || c === 0x2029;
@@ -38,17 +49,19 @@ class ThreadList {
 }
 
 /**
- * Find the leftmost match starting at or after `start` (only at `start` if sticky).
- * Returns the slot array (positions, -1 for unset), or null if there is no match.
- * @param {{ prog: Inst[], slots: number, loops: number[][], offset: Int32Array,
- *   first: import("./charset.js").CharSet | null, prefix: string, scratch?: any }} program from compile()
- * @param {string} input
- * @param {number} start @param {boolean} sticky @param {boolean} unicode
- * @param {Stats} [stats] incremented by the number of instruction visits, for the linear-time tests
+ * Find the leftmost match starting at or after `start` (only at `start` if sticky); backwards,
+ * at or before. Returns the slot array (positions, -1 for unset), or null if there is no match.
+ * In scan mode, fills options.scan and returns null.
+ * options.stats.steps is incremented by the number of state visits, for the linear-time tests.
+ * @param {Program} program from compile() @param {string} input @param {number} start @param {Options} options
  */
-export function run(program, input, start, sticky, unicode, stats) {
-  const { prog, loops, offset, first, prefix } = program;
-  const slotCount = program.slots;
+export function run(program, input, start, options) {
+  const { prog, loops, offset } = program;
+  const { slotCount, unicode, backward = false, tables = [], scan, stats } = options;
+  const sticky = Boolean(options.sticky);
+  // Skipping ahead is for forward searches only; backward runs are always sticky.
+  const first = backward || scan ? null : program.first;
+  const prefix = backward || scan ? "" : program.prefix;
   const len = input.length;
   // Working memory is allocated once per program and reused: the generation counter keeps growing
   // across calls, so stale marks from an earlier call never equal the current generation.
@@ -113,6 +126,14 @@ export function run(program, input, start, sticky, unicode, stats) {
         } else if (inst.op === "reset") {
           slots = slots.slice();
           slots.fill(-1, inst.from, inst.to + 1);
+          slots.fill(-1, inst.lookFrom, inst.lookTo + 1);
+          pc++;
+        } else if (inst.op === "look") {
+          if ((tables[inst.id][pos] === 1) === inst.negative) break;
+          if (inst.slot >= 0) {
+            slots = slots.slice();
+            slots[inst.slot] = pos; // where this lookaround held, so its groups can be filled in later
+          }
           pc++;
         } else if (inst.op === "check") {
           if (slots[inst.slot] === pos) break; // this loop iteration matched nothing: dead end
@@ -120,6 +141,9 @@ export function run(program, input, start, sticky, unicode, stats) {
         } else if (inst.op === "assert") {
           if (!assertion(inst.node, input, pos)) break;
           pc++;
+        } else if (scan && inst.op === "match") {
+          scan[pos] = 1;
+          break;
         } else {
           // "set" or "match": stops here until the next character (or ends the search). After a
           // character is consumed no loop pass is fresh any more, so k no longer matters and the
@@ -159,8 +183,9 @@ export function run(program, input, start, sticky, unicode, stats) {
   generation++;
   addThread(clist, 0, empty, pos, 0);
   for (;;) {
-    const c = pos < len ? (unicode ? /** @type {number} */ (input.codePointAt(pos)) : input.charCodeAt(pos)) : -1;
-    const next = pos + (c > 0xffff ? 2 : 1);
+    const c = backward ? charBefore(input, pos, unicode) : pos < len ? (unicode ? /** @type {number} */ (input.codePointAt(pos)) : input.charCodeAt(pos)) : -1;
+    const width = c > 0xffff ? 2 : 1;
+    const next = backward ? pos - width : pos + width;
     generation++;
     nlist.length = 0;
     for (let i = 0; i < clist.length; i++) {
@@ -175,11 +200,17 @@ export function run(program, input, start, sticky, unicode, stats) {
         addThread(nlist, pc + 1, clist.slots[i], next, loops[pc + 1].length); // every pass has now consumed
       }
     }
-    if (pos >= len) break;
+    if (backward ? pos <= 0 : pos >= len) break;
     // Not anchored: a new attempt starts at the next position, with the lowest priority.
     if (!matched && !sticky && canStart(next)) addThread(nlist, 0, empty, next, 0);
     if (nlist.length === 0) {
       if (matched || sticky) break;
+      if (scan) {
+        // Nothing alive and nothing can start here: move on; the next attempt starts next round.
+        [clist, nlist] = [nlist, clist];
+        pos = next;
+        continue;
+      }
       // Nothing alive: jump to the next place a match could start.
       const p = candidate(next);
       if (p < 0) break;
@@ -196,6 +227,17 @@ export function run(program, input, start, sticky, unicode, stats) {
   scratch.generation = generation;
   for (const list of scratch.lists) list.slots.fill(/** @type {any} */ (undefined), 0, list.length); // let captured arrays be freed
   return matched;
+}
+
+/** The character that ends at pos (a whole code point in unicode mode), or -1 at the start. */
+function charBefore(/** @type {string} */ input, /** @type {number} */ pos, /** @type {boolean} */ unicode) {
+  if (pos <= 0) return -1;
+  const c = input.charCodeAt(pos - 1);
+  if (unicode && c >= 0xdc00 && c <= 0xdfff && pos >= 2) {
+    const h = input.charCodeAt(pos - 2);
+    if (h >= 0xd800 && h <= 0xdbff) return 0x10000 + ((h - 0xd800) << 10) + (c - 0xdc00);
+  }
+  return c;
 }
 
 /**

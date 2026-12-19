@@ -45,6 +45,15 @@ export function compile(ast, groupCount, source, flags) {
   /** @type {Inst[]} */
   const prog = [];
   let slots = 2 * (groupCount + 1);
+  /**
+   * For each instruction, the mark slots of the empty-checked loops whose body contains it,
+   * outermost first. The VM needs these to tell "this loop pass has consumed a character" apart
+   * from "this pass started here", which are different states at the same instruction.
+   * @type {number[][]}
+   */
+  const loops = [];
+  /** @type {number[]} */
+  let enclosing = [];
 
   /** @param {Inst} inst */
   const emit = (inst) => {
@@ -52,6 +61,7 @@ export function compile(ast, groupCount, source, flags) {
       throw new RegexError(source, flags, `pattern compiles to more than ${MAX_PROGRAM} instructions`, "too-large");
     }
     prog.push(inst);
+    loops.push(enclosing);
     return prog.length - 1;
   };
 
@@ -102,9 +112,15 @@ export function compile(ast, groupCount, source, flags) {
     const optional = () => {
       const split = emit({ op: "split", x: -1, y: -1 });
       const body = prog.length;
-      if (mark >= 0) emit({ op: "mark", slot: mark });
+      if (mark >= 0) {
+        emit({ op: "mark", slot: mark });
+        enclosing = [...enclosing, mark];
+      }
       iteration();
-      if (mark >= 0) emit({ op: "check", slot: mark });
+      if (mark >= 0) {
+        emit({ op: "check", slot: mark });
+        enclosing = enclosing.slice(0, -1);
+      }
       return { split, body };
     };
     /** @type {Array<{ split: number, body: number }>} */
@@ -127,5 +143,8 @@ export function compile(ast, groupCount, source, flags) {
   gen(ast);
   emit({ op: "save", slot: 1 });
   emit({ op: "match" });
-  return { prog, slots };
+  // Visited-state layout for the VM: instruction pc owns loops[pc].length + 1 entries starting at offset[pc].
+  const offset = new Int32Array(prog.length + 1);
+  for (let pc = 0; pc < prog.length; pc++) offset[pc + 1] = offset[pc] + loops[pc].length + 1;
+  return { prog, slots, loops, offset };
 }

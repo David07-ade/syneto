@@ -15,10 +15,11 @@ function steps(re, text) {
 }
 
 /**
- * The bound the VM guarantees: at each of the n+1 positions, each instruction is entered at most
- * once while following empty moves, plus one visit per live thread. So steps <= 2 x (n+1) x program size.
+ * The bound the VM guarantees (see vm.js): at each of the n+1 positions, plus the start, each state is
+ * entered at most once while following empty moves, plus one visit per live thread (at most one
+ * per instruction). So steps <= (n + 2) x (stateCount + programSize).
  */
-const bound = (re, n) => 2 * (n + 1) * re.programSize;
+const bound = (re, n) => (n + 2) * (re.stateCount + re.programSize);
 
 for (const a of ATTACKS) {
   test(`${a.name}: /${a.pattern}/ on a 100,000-character attack stays within the linear bound`, () => {

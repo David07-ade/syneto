@@ -8,8 +8,16 @@
 // whatever the pattern and whatever the text.
 //
 // Threads are kept in priority order (the order a backtracking engine would try them), and when
-// two paths reach the same instruction at the same position, the higher-priority one wins. That is
+// two paths reach the same state at the same position, the higher-priority one wins. That is
 // what makes the captured groups identical to the built-in RegExp's, not just the yes/no answer.
+//
+// One JavaScript rule needs more than the instruction to define a state. A loop pass that consumes
+// nothing fails (so (?:a*?)* cannot spin), and inside a loop body the same instruction can be reached
+// by a pass that has already consumed a character and by a fresh pass that started at this position.
+// Those behave differently, so the state is (instruction, k), where k counts the enclosing loops,
+// outermost first, whose current pass started before this position. A fresh outer pass means every
+// inner pass is fresh too, so k is a single number from 0 to the loop depth: the work per position
+// is still bounded, by the program size times (loop depth + 1).
 
 /**
  * @typedef {import("./compile.js").Inst} Inst
@@ -32,13 +40,17 @@ class ThreadList {
 /**
  * Find the leftmost match starting at or after `start` (only at `start` if sticky).
  * Returns the slot array (positions, -1 for unset), or null if there is no match.
- * @param {Inst[]} prog @param {number} slotCount @param {string} input
+ * @param {{ prog: Inst[], slots: number, loops: number[][], offset: Int32Array }} program from compile()
+ * @param {string} input
  * @param {number} start @param {boolean} sticky @param {boolean} unicode
  * @param {Stats} [stats] incremented by the number of instruction visits, for the linear-time tests
  */
-export function run(prog, slotCount, input, start, sticky, unicode, stats) {
+export function run(program, input, start, sticky, unicode, stats) {
+  const { prog, loops, offset } = program;
+  const slotCount = program.slots;
   const len = input.length;
-  const visited = new Int32Array(prog.length).fill(-1);
+  const visited = new Int32Array(offset[prog.length]).fill(-1);
+  const queued = new Int32Array(prog.length).fill(-1);
   let generation = 0;
   let steps = 0;
   let clist = new ThreadList(prog.length);
@@ -62,8 +74,11 @@ export function run(prog, slotCount, input, start, sticky, unicode, stats) {
       let pc = /** @type {number} */ (stackPc.pop());
       let slots = /** @type {Int32Array} */ (stackSlots.pop());
       for (;;) {
-        if (visited[pc] === generation) break;
-        visited[pc] = generation;
+        const enclosing = loops[pc];
+        let k = 0;
+        while (k < enclosing.length && slots[enclosing[k]] !== pos) k++;
+        if (visited[offset[pc] + k] === generation) break;
+        visited[offset[pc] + k] = generation;
         steps++;
         const inst = prog[pc];
         if (inst.op === "jmp") {
@@ -87,7 +102,11 @@ export function run(prog, slotCount, input, start, sticky, unicode, stats) {
           if (!assertion(inst.node, input, pos)) break;
           pc++;
         } else {
-          // "set" or "match": stops here until the next character (or ends the search)
+          // "set" or "match": stops here until the next character (or ends the search). After a
+          // character is consumed no loop pass is fresh any more, so k no longer matters and the
+          // first (highest-priority) thread at this instruction is the only one worth keeping.
+          if (queued[pc] === generation) break;
+          queued[pc] = generation;
           list.pc[list.length] = pc;
           list.slots[list.length++] = slots;
           break;

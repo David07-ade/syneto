@@ -47,9 +47,7 @@ export class SteadyRegExp {
     /** @private */ this._flags = [...FLAG_ORDER].filter((f) => flags.includes(f)).join("");
     const has = (/** @type {string} */ f) => this._flags.includes(f);
     const parsed = parse(source, { i: has("i"), m: has("m"), s: has("s"), u: has("u") }, flags);
-    const { prog, slots } = compile(parsed.ast, parsed.groupCount, source, flags);
-    /** @private */ this._prog = prog;
-    /** @private */ this._slotCount = slots;
+    /** @private */ this._program = compile(parsed.ast, parsed.groupCount, source, flags);
     /** @private */ this._groupCount = parsed.groupCount;
     /** @private */ this._names = parsed.names;
     /** Writable, like RegExp's. Used by exec when the g or y flag is set. */
@@ -77,7 +75,12 @@ export class SteadyRegExp {
 
   /** Size of the compiled program. Matching costs at most a few visits per instruction per character. */
   get programSize() {
-    return this._prog.length;
+    return this._program.prog.length;
+  }
+
+  /** Distinct VM states: the bound on work per character (see vm.js). At least programSize. */
+  get stateCount() {
+    return this._program.offset[this._program.prog.length];
   }
 
   toString() {
@@ -103,7 +106,7 @@ export class SteadyRegExp {
     if (this.unicode && lastIndex > 0 && isTrail(input.charCodeAt(lastIndex)) && isLead(input.charCodeAt(lastIndex - 1))) {
       lastIndex--;
     }
-    const slots = run(this._prog, this._slotCount, input, lastIndex, this.sticky, this.unicode, this.stats);
+    const slots = run(this._program, input, lastIndex, this.sticky, this.unicode, this.stats);
     if (!slots) {
       if (globalOrSticky) this.lastIndex = 0;
       return null;

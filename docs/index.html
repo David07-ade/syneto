@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steady: a regex engine that can't be frozen</title>
+<meta name="description" content="Steady is a JavaScript regular expression engine with linear-time matching and the same results as RegExp. Try a ReDoS attack against both.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 20 L10 20 L13 12 L17 26 L20 16 L29 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Steady</span>
+  </div>
+  <a class="repo" href="https://github.com/David07-ade/steady">Source on GitHub</a>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>A regex engine that can't be frozen.</h1>
+    <p class="lede">Some regular expressions make JavaScript's built-in engine run for hours on a few dozen characters.
+      Steady gives the same answers as <code>RegExp</code>, but its running time grows in step with the text, whatever the pattern.
+      Pick an attack below, or type your own, and run both.</p>
+  </section>
+
+  <section class="bench" aria-label="Try it">
+    <div class="controls">
+      <label class="field preset">
+        <span>Attack</span>
+        <select id="preset"></select>
+      </label>
+      <p id="presetNote" class="note"></p>
+
+      <label class="field">
+        <span>Pattern</span>
+        <div class="pattern">
+          <span class="slash">/</span><input id="pattern" spellcheck="false" autocomplete="off"><span class="slash">/</span><input id="flags" class="flags" spellcheck="false" autocomplete="off" aria-label="Flags">
+        </div>
+      </label>
+
+      <label class="field">
+        <span>Text</span>
+        <textarea id="text" rows="2" spellcheck="false"></textarea>
+      </label>
+
+      <label class="field size" id="sizeField">
+        <span>Attack length: <output id="sizeOut"></output> characters</span>
+        <input id="size" type="range" min="10" max="60" value="31">
+      </label>
+
+      <button id="run" class="run" type="button">Run both</button>
+    </div>
+
+    <div class="engines">
+      <article class="engine builtin" id="builtin">
+        <header>
+          <h2>Built-in <code>RegExp</code></h2>
+          <p>V8's backtracking engine, as in Node.js and Chrome</p>
+        </header>
+        <div class="clock" id="builtinClock">–</div>
+        <div class="outcome" id="builtinOut">Waiting to run.</div>
+        <button class="stop" id="stop" type="button" hidden>Stop it</button>
+        <div class="frost" id="frost" aria-hidden="true"></div>
+      </article>
+
+      <article class="engine steady" id="steady">
+        <header>
+          <h2>Steady</h2>
+          <p>Linear-time Pike VM, written in JavaScript</p>
+        </header>
+        <div class="clock" id="steadyClock">–</div>
+        <div class="outcome" id="steadyOut">Waiting to run.</div>
+        <svg class="pulse" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"><path id="pulsePath" d="M0 20 H300" fill="none"/></svg>
+      </article>
+    </div>
+    <p class="verdict" id="verdict" role="status"></p>
+  </section>
+
+  <section class="facts">
+    <div>
+      <h3>It has happened</h3>
+      <p><strong>Stack Overflow, July 2016:</strong> a post with 20,000 spaces hit a whitespace-trimming regex. The site was down for 34 minutes.</p>
+      <p><strong>Cloudflare, July 2019:</strong> a firewall rule containing <code>.*(?:.*=.*)</code> used up CPU worldwide for 27 minutes.</p>
+    </div>
+    <div>
+      <h3>How Steady avoids it</h3>
+      <p>Instead of trying one path at a time and backing up, Steady moves every possible path forward together, one character at a time,
+        keeping at most one copy of each state. Each character costs a bounded amount of work, so no input can make it hang.</p>
+      <p>Paths keep the order a backtracking engine would try them, so groups, lookarounds and <code>lastIndex</code> come out exactly as in <code>RegExp</code>.</p>
+    </div>
+    <div>
+      <h3>Checked, not claimed</h3>
+      <p>Hundreds of thousands of generated patterns compared with <code>RegExp</code> on every observable result,
+        and a step-count bound tested on every attack. The tests also found four places where V8 itself breaks the ECMAScript specification.</p>
+      <p><a href="https://github.com/David07-ade/steady#where-v8-disagrees-with-the-specification">Read the findings</a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">Steady · Code Olympics Winter 2026, Precision lane · <a href="https://github.com/David07-ade/steady">github.com/David07-ade/steady</a></footer>
+
+<script type="module" src="demo.js"></script>
+</body>
+</html>

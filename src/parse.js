@@ -92,8 +92,8 @@ class Parser {
     this.names = [];
     /** @type {string[]} names used by \k<name>, checked once all groups are known */
     this.references = [];
-    /** @type {string | null} first valid-but-unsupported feature found */
-    this.unsupported = null;
+    /** @type {{ reason: string, code: "unsupported" | "too-large" } | null} first valid pattern feature we refuse */
+    this.refused = null;
     this.depth = 0;
     this.disjunctions = 0;
   }
@@ -104,7 +104,7 @@ class Parser {
     for (const ref of this.references) {
       if (!this.names.some((n) => n.name === ref)) this.fail("Invalid named capture referenced");
     }
-    if (this.unsupported) throw new RegexError(this.src, this.flagText, this.unsupported, "unsupported");
+    if (this.refused) throw new RegexError(this.src, this.flagText, this.refused.reason, this.refused.code);
     return { ast, groupCount: this.groupCount, names: this.names.map(({ name, index }) => ({ name, index })) };
   }
 
@@ -115,7 +115,7 @@ class Parser {
 
   /** @param {string} feature */
   reject(feature) {
-    this.unsupported ??= `${feature} cannot be matched in linear time, so Steady does not support them`;
+    this.refused ??= { reason: `${feature} cannot be matched in linear time, so Steady does not support them`, code: "unsupported" };
   }
 
   /** Code point (u) or code unit at pos, or -1 at the end. */
@@ -232,7 +232,7 @@ class Parser {
     const greedy = !this.eat("?");
     if (min > max) this.fail("numbers out of order in {} quantifier");
     if (min > MAX_REPEAT || (max !== Infinity && max > MAX_REPEAT)) {
-      this.unsupported ??= `repetition counts above ${MAX_REPEAT} are over Steady's size limit`;
+      this.refused ??= { reason: `repetition counts above ${MAX_REPEAT} are over Steady's size limit`, code: "too-large" };
     }
     return { type: "repeat", min, max, greedy, body: atom, firstGroup, lastGroup };
   }

@@ -6,7 +6,9 @@
 import { RegexError } from "./errors.js";
 
 /** Program size limit. Matching time is proportional to text length times program size. */
-export const MAX_PROGRAM = 20000;
+export const MAX_PROGRAM = 50000;
+/** VM state limit (instructions times loop depth, see vm.js): the other factor in matching time. */
+export const MAX_STATES = 200000;
 
 /**
  * @typedef {import("./parse.js").Node} Node
@@ -146,5 +148,8 @@ export function compile(ast, groupCount, source, flags) {
   // Visited-state layout for the VM: instruction pc owns loops[pc].length + 1 entries starting at offset[pc].
   const offset = new Int32Array(prog.length + 1);
   for (let pc = 0; pc < prog.length; pc++) offset[pc + 1] = offset[pc] + loops[pc].length + 1;
+  if (offset[prog.length] > MAX_STATES) {
+    throw new RegexError(source, flags, `pattern needs more than ${MAX_STATES} matcher states (loops nested too deeply)`, "too-large");
+  }
   return { prog, slots, loops, offset };
 }

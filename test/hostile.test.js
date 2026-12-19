@@ -1,0 +1,145 @@
+// Hostile input: empty, huge, malformed and odd-typed. Nothing may crash, hang or throw anything
+// other than the documented errors.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SteadyRegExp, MAX_REPEAT, MAX_DEPTH, MAX_PROGRAM } from "../src/index.js";
+
+const code = (fn) => {
+  try {
+    fn();
+    return "ok";
+  } catch (e) {
+    return e instanceof SyntaxError ? e.code : `${e.name}: ${e.message}`;
+  }
+};
+
+test("empty pattern and empty text", () => {
+  assert.deepEqual([...new SteadyRegExp("").exec("")], [""]);
+  assert.deepEqual([...new SteadyRegExp("").exec("abc")], [""]);
+  assert.equal(new SteadyRegExp("a").exec(""), null);
+  assert.deepEqual([...new SteadyRegExp("a*").exec("")], [""]);
+});
+
+test("a 5-million-character text", () => {
+  const text = "ab".repeat(2_500_000) + "c";
+  const m = new SteadyRegExp("b(c)").exec(text);
+  assert.equal(m.index, 5_000_000 - 1);
+  assert.equal(m[1], "c");
+});
+
+test("a 4,000-character literal pattern", () => {
+  const word = "xy".repeat(2_000);
+  assert.equal(new SteadyRegExp(word).test("a" + word), true);
+});
+
+test("a pattern of 5,000 alternatives", () => {
+  const words = Array.from({ length: 5000 }, (_, i) => `w${i}x`);
+  const re = new SteadyRegExp(`\\b(?:${words.join("|")})\\b`);
+  assert.equal(re.exec("say w4999x now")[0], "w4999x");
+  assert.equal(re.test("w5000x"), false);
+});
+
+test("group nesting deeper than the limit is refused cleanly, not a stack overflow", () => {
+  const deep = (n) => "(".repeat(n) + "a" + ")".repeat(n);
+  assert.equal(code(() => new SteadyRegExp(deep(MAX_DEPTH))), "ok");
+  assert.equal(code(() => new SteadyRegExp(deep(MAX_DEPTH + 1))), "too-large");
+  assert.equal(code(() => new SteadyRegExp(deep(100_000))), "too-large");
+  assert.equal(code(() => new SteadyRegExp("(?:".repeat(100_000))), "too-large");
+  assert.equal(code(() => new SteadyRegExp("[".repeat(100_000))), "syntax");
+});
+
+test("loops nested 100 deep still match in bounded work; much deeper is refused", () => {
+  assert.equal(code(() => new SteadyRegExp("(?:".repeat(400) + "a*" + ")*".repeat(400) + "b")), "too-large");
+  const re = new SteadyRegExp("(?:".repeat(100) + "a*" + ")*".repeat(100) + "b");
+  const text = "a".repeat(2000);
+  assert.equal(re.test(text), false);
+  assert.ok(re.stats.steps <= (text.length + 2) * (re.stateCount + re.programSize));
+});
+
+test("repetition counts: up to the limit works, above it is refused, huge numbers do not overflow", () => {
+  assert.equal(new SteadyRegExp(`^a{${MAX_REPEAT}}$`).test("a".repeat(MAX_REPEAT)), true);
+  assert.equal(new SteadyRegExp(`^a{${MAX_REPEAT}}$`).test("a".repeat(MAX_REPEAT - 1)), false);
+  assert.equal(code(() => new SteadyRegExp(`a{${MAX_REPEAT + 1}}`)), "too-large");
+  assert.equal(code(() => new SteadyRegExp("a{0,99999999999999999999}")), "too-large");
+  assert.equal(code(() => new SteadyRegExp("a{99999999999999999999,1}")), "syntax", "out of order is a syntax error first");
+  assert.equal(code(() => new SteadyRegExp("a{2,}")), "ok");
+});
+
+test("a pattern that would compile past the program limit is refused", () => {
+  assert.equal(code(() => new SteadyRegExp("(?:a{1000}){1000}")), "too-large");
+  assert.equal(code(() => new SteadyRegExp("x".repeat(MAX_PROGRAM + 1))), "too-large");
+});
+
+test("backreferences and lookaround are refused with a reason, and only once the whole pattern is valid", () => {
+  for (const p of ["(a)\\1", "(?<n>a)\\k<n>", "a(?=b)", "a(?!b)", "(?<=a)b", "(?<!a)b", "\\k<n>(?<n>a)"]) {
+    let error;
+    try {
+      new SteadyRegExp(p);
+    } catch (e) {
+      error = e;
+    }
+    assert.equal(error?.code, "unsupported", p);
+    assert.match(error.message, /linear time/);
+  }
+  assert.equal(code(() => new SteadyRegExp("(a)\\1(")), "syntax");
+  assert.equal(code(() => new SteadyRegExp("(?=a)*", "u")), "syntax");
+  assert.equal(code(() => new SteadyRegExp("\\k<missing>(?<n>a)")), "syntax");
+});
+
+test("errors are SyntaxErrors with RegExp-style messages", () => {
+  let error;
+  try {
+    new SteadyRegExp("a(b", "g");
+  } catch (e) {
+    error = e;
+  }
+  assert.ok(error instanceof SyntaxError);
+  assert.equal(error.message, "Invalid regular expression: /a(b/g: Unterminated group");
+});
+
+test("flags: unknown, repeated, u with v, and v alone", () => {
+  for (const f of ["x", "gg", "G", " ", "ii"]) assert.equal(code(() => new SteadyRegExp("a", f)), "syntax", f);
+  assert.equal(code(() => new SteadyRegExp("a", "uv")), "syntax");
+  assert.equal(code(() => new SteadyRegExp("a", "v")), "unsupported");
+});
+
+test("non-string text is converted like RegExp converts it", () => {
+  const re = new SteadyRegExp("^(\\w+)$");
+  assert.equal(re.exec(undefined)[1], "undefined");
+  assert.equal(re.exec(null)[1], "null");
+  assert.equal(re.exec(12345)[1], "12345");
+  assert.equal(re.exec({ toString: () => "obj", valueOf: () => "wrong" })[1], "obj");
+  assert.throws(() => re.exec(Symbol("s")), TypeError);
+  assert.throws(() => new SteadyRegExp(Symbol("s")), TypeError);
+  assert.equal(new SteadyRegExp(123).test("x123"), true);
+  assert.equal(new SteadyRegExp(null).test("null"), true);
+});
+
+test("lone surrogates, NUL and line terminators in patterns and text", () => {
+  assert.equal(new SteadyRegExp("\ud800").test("a\ud800b"), true);
+  assert.equal(new SteadyRegExp("\ud800", "u").test("\ud800\udc00"), false);
+  assert.equal(new SteadyRegExp("^.$", "u").test("\udc00"), true);
+  assert.equal(new SteadyRegExp("a\0b").test("a\0b"), true);
+  assert.equal(new SteadyRegExp("a\nb").source, "a\\nb");
+  assert.equal(new SteadyRegExp("[\u2028]").test("\u2028"), true);
+});
+
+test("random code-unit soup never crashes: 20,000 patterns from the whole UTF-16 range", () => {
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) >>> 0);
+  const syntax = "()[]{}|*+?^$\\.-,:=!<>/0123456789abcdefkpuxcDdSsWwBb";
+  const counts = {};
+  for (let i = 0; i < 20_000; i++) {
+    let p = "";
+    const n = next() % 12;
+    for (let j = 0; j < n; j++) p += next() % 3 ? syntax[next() % syntax.length] : String.fromCharCode(next() % 0x10000);
+    const flags = ["", "u", "i", "iu", "gmsy", "dv", "q"][next() % 7];
+    const result = code(() => {
+      const re = new SteadyRegExp(p, flags);
+      re.exec(p + "a\ud83d😀");
+    });
+    counts[result] = (counts[result] ?? 0) + 1;
+    assert.ok(["ok", "syntax", "unsupported", "too-large"].includes(result), `/${p}/${flags}: ${result}`);
+  }
+  assert.ok(counts.ok > 1000 && counts.syntax > 1000, JSON.stringify(counts));
+});

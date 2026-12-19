@@ -8,7 +8,7 @@ import { RegexError } from "./errors.js";
 
 export { RegexError };
 export { MAX_REPEAT, MAX_DEPTH } from "./parse.js";
-export { MAX_PROGRAM } from "./compile.js";
+export { MAX_PROGRAM, MAX_STATES } from "./compile.js";
 
 const FLAG_ORDER = "dgimsuvy";
 const isLead = (/** @type {number} */ c) => c >= 0xd800 && c <= 0xdbff;
@@ -31,8 +31,8 @@ export class SteadyRegExp {
     if (pattern instanceof SteadyRegExp || pattern instanceof RegExp) {
       source = pattern.source === "(?:)" ? "" : rawSource(pattern);
       if (flags === undefined) flags = pattern.flags;
-    } else source = pattern === undefined ? "" : String(pattern);
-    flags = flags === undefined ? "" : String(flags);
+    } else source = pattern === undefined ? "" : `${pattern}`; // a template literal applies ToString: Symbols throw TypeError
+    flags = flags === undefined ? "" : `${flags}`;
 
     for (const f of flags) {
       if (!FLAG_ORDER.includes(f) || flags.indexOf(f) !== flags.lastIndexOf(f)) {
@@ -93,7 +93,7 @@ export class SteadyRegExp {
    * @returns {RegExpExecArray | null}
    */
   exec(string) {
-    const input = String(string);
+    const input = `${string}`; // ToString, as RegExp does: a Symbol throws TypeError
     const globalOrSticky = this.global || this.sticky;
     let lastIndex = toLength(this.lastIndex);
     if (!globalOrSticky) lastIndex = 0;

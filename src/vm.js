@@ -60,23 +60,28 @@ export function run(program, input, start, sticky, unicode, stats) {
   const stackPc = [];
   /** @type {Int32Array[]} */
   const stackSlots = [];
+  /** @type {number[]} */
+  const stackK = [];
 
   /**
    * Follow every instruction that consumes nothing (jumps, splits, saves, assertions) from pc at
    * position pos, and add the threads that end on a character test or a match to `list`,
    * in priority order. Each instruction is entered at most once per position.
-   * @param {ThreadList} list @param {number} pc0 @param {Int32Array} slots0 @param {number} pos
+   * k is the state's loop count described above. It never needs recomputing from the slots: moving
+   * to another instruction keeps k, capped at that instruction's loop depth, because entering a loop
+   * pass makes it fresh and leaving loops drops them from the count.
+   * @param {ThreadList} list @param {number} pc0 @param {Int32Array} slots0 @param {number} pos @param {number} k0
    */
-  const addThread = (list, pc0, slots0, pos) => {
+  const addThread = (list, pc0, slots0, pos, k0) => {
     stackPc.push(pc0);
     stackSlots.push(slots0);
+    stackK.push(k0);
     while (stackPc.length) {
       let pc = /** @type {number} */ (stackPc.pop());
       let slots = /** @type {Int32Array} */ (stackSlots.pop());
+      let k = /** @type {number} */ (stackK.pop());
       for (;;) {
-        const enclosing = loops[pc];
-        let k = 0;
-        while (k < enclosing.length && slots[enclosing[k]] !== pos) k++;
+        if (k > loops[pc].length) k = loops[pc].length;
         if (visited[offset[pc] + k] === generation) break;
         visited[offset[pc] + k] = generation;
         steps++;
@@ -86,6 +91,7 @@ export function run(program, input, start, sticky, unicode, stats) {
         } else if (inst.op === "split") {
           stackPc.push(inst.y); // lower priority: explored after everything reachable from x
           stackSlots.push(slots);
+          stackK.push(k);
           pc = inst.x;
         } else if (inst.op === "save" || inst.op === "mark") {
           slots = slots.slice(); // copy on write: other threads share the old array
@@ -119,7 +125,7 @@ export function run(program, input, start, sticky, unicode, stats) {
   let matched = null;
   let pos = start;
   generation++;
-  addThread(clist, 0, empty, pos);
+  addThread(clist, 0, empty, pos, 0);
   for (;;) {
     const c = pos < len ? (unicode ? /** @type {number} */ (input.codePointAt(pos)) : input.charCodeAt(pos)) : -1;
     const next = pos + (c > 0xffff ? 2 : 1);
@@ -134,12 +140,12 @@ export function run(program, input, start, sticky, unicode, stats) {
         break; // every thread after this one has lower priority, so none of them can win
       }
       if (c >= 0 && /** @type {{ set: import("./charset.js").CharSet }} */ (inst).set.has(c)) {
-        addThread(nlist, pc + 1, clist.slots[i], next);
+        addThread(nlist, pc + 1, clist.slots[i], next, loops[pc + 1].length); // every pass has now consumed
       }
     }
     if (pos >= len) break;
     // Not anchored: a new attempt starts at the next position, with the lowest priority.
-    if (!matched && !sticky) addThread(nlist, 0, empty, next);
+    if (!matched && !sticky) addThread(nlist, 0, empty, next, 0);
     if (nlist.length === 0 && (matched || sticky)) break;
     [clist, nlist] = [nlist, clist];
     pos = next;

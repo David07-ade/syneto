@@ -11,6 +11,8 @@ export { MAX_REPEAT, MAX_DEPTH } from "./parse.js";
 export { MAX_PROGRAM } from "./compile.js";
 
 const FLAG_ORDER = "dgimsuvy";
+const isLead = (/** @type {number} */ c) => c >= 0xd800 && c <= 0xdbff;
+const isTrail = (/** @type {number} */ c) => c >= 0xdc00 && c <= 0xdfff;
 
 /** ToLength from the spec: lastIndex can be any value, so clamp it to an integer in [0, 2^53 - 1]. */
 function toLength(/** @type {unknown} */ v) {
@@ -95,6 +97,11 @@ export class SteadyRegExp {
     if (lastIndex > input.length) {
       if (globalOrSticky) this.lastIndex = 0;
       return null;
+    }
+    // With u the text is a list of code points, and a lastIndex that falls inside a surrogate pair
+    // refers to the code point that pair forms, so the search starts at the pair's first half.
+    if (this.unicode && lastIndex > 0 && isTrail(input.charCodeAt(lastIndex)) && isLead(input.charCodeAt(lastIndex - 1))) {
+      lastIndex--;
     }
     const slots = run(this._prog, this._slotCount, input, lastIndex, this.sticky, this.unicode, this.stats);
     if (!slots) {

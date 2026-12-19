@@ -4,6 +4,7 @@
 // Slots hold positions. Slots 2k and 2k+1 are the start and end of group k (group 0 is the whole
 // match). After those come one "mark" slot per loop whose body can match the empty string.
 import { RegexError } from "./errors.js";
+import { CharSet } from "./charset.js";
 
 /** Program size limit. Matching time is proportional to text length times program size. */
 export const MAX_PROGRAM = 50000;
@@ -151,5 +152,42 @@ export function compile(ast, groupCount, source, flags) {
   if (offset[prog.length] > MAX_STATES) {
     throw new RegexError(source, flags, `pattern needs more than ${MAX_STATES} matcher states (loops nested too deeply)`, "too-large");
   }
-  return { prog, slots, loops, offset };
+  return { prog, slots, loops, offset, ...startHints(prog) };
+}
+
+/**
+ * What a match must start with, so the VM can skip text where no match can begin:
+ *   first   every character a match can start with (null if a match can be empty: no skipping)
+ *   prefix  a literal string every match starts with, found with indexOf ("" if none)
+ * Both over-approximate: assertions are treated as always true, which can only add candidates.
+ * @param {Inst[]} prog
+ */
+function startHints(prog) {
+  /** @type {CharSet[]} */
+  const sets = [];
+  const seen = new Set();
+  const stack = [0];
+  while (stack.length) {
+    const pc = /** @type {number} */ (stack.pop());
+    if (seen.has(pc)) continue;
+    seen.add(pc);
+    const inst = prog[pc];
+    if (inst.op === "match") return { first: null, prefix: "" };
+    if (inst.op === "set") sets.push(inst.set);
+    else if (inst.op === "jmp") stack.push(inst.x);
+    else if (inst.op === "split") stack.push(inst.x, inst.y);
+    else stack.push(pc + 1);
+  }
+  const first = sets.reduce((a, b) => a.union(b), new CharSet([]));
+  // A literal prefix: straight-line single-character tests from the start (BMP, not surrogates).
+  let prefix = "";
+  for (let pc = 0; pc < prog.length; pc++) {
+    const inst = prog[pc];
+    if (inst.op === "save") continue;
+    if (inst.op !== "set" || inst.set.r.length !== 2 || inst.set.r[0] !== inst.set.r[1]) break;
+    const c = inst.set.r[0];
+    if (c > 0xffff || (c >= 0xd800 && c <= 0xdfff)) break;
+    prefix += String.fromCharCode(c);
+  }
+  return { first, prefix };
 }

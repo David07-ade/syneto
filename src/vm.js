@@ -40,21 +40,34 @@ class ThreadList {
 /**
  * Find the leftmost match starting at or after `start` (only at `start` if sticky).
  * Returns the slot array (positions, -1 for unset), or null if there is no match.
- * @param {{ prog: Inst[], slots: number, loops: number[][], offset: Int32Array }} program from compile()
+ * @param {{ prog: Inst[], slots: number, loops: number[][], offset: Int32Array,
+ *   first: import("./charset.js").CharSet | null, prefix: string, scratch?: any }} program from compile()
  * @param {string} input
  * @param {number} start @param {boolean} sticky @param {boolean} unicode
  * @param {Stats} [stats] incremented by the number of instruction visits, for the linear-time tests
  */
 export function run(program, input, start, sticky, unicode, stats) {
-  const { prog, loops, offset } = program;
+  const { prog, loops, offset, first, prefix } = program;
   const slotCount = program.slots;
   const len = input.length;
-  const visited = new Int32Array(offset[prog.length]).fill(-1);
-  const queued = new Int32Array(prog.length).fill(-1);
-  let generation = 0;
+  // Working memory is allocated once per program and reused: the generation counter keeps growing
+  // across calls, so stale marks from an earlier call never equal the current generation.
+  const scratch = (program.scratch ??= {
+    visited: new Int32Array(offset[prog.length]).fill(-1),
+    queued: new Int32Array(prog.length).fill(-1),
+    generation: 0,
+    lists: [new ThreadList(prog.length), new ThreadList(prog.length)],
+  });
+  if (scratch.generation > 0x3fffffff) {
+    scratch.visited.fill(-1);
+    scratch.queued.fill(-1);
+    scratch.generation = 0;
+  }
+  const { visited, queued } = scratch;
+  let generation = scratch.generation;
   let steps = 0;
-  let clist = new ThreadList(prog.length);
-  let nlist = new ThreadList(prog.length);
+  let [clist, nlist] = scratch.lists;
+  clist.length = nlist.length = 0;
   const empty = new Int32Array(slotCount).fill(-1);
   /** @type {number[]} explicit stack, so deep patterns cannot overflow the call stack */
   const stackPc = [];
@@ -121,9 +134,28 @@ export function run(program, input, start, sticky, unicode, stats) {
     }
   };
 
+  /** The next position at or after p where a match could start, or -1. Skipping text is safe
+   * only while no thread is alive, and only for patterns that cannot match the empty string. */
+  const candidate = (/** @type {number} */ p) => {
+    if (!first) return p;
+    if (prefix) return input.indexOf(prefix, p);
+    while (p < len) {
+      const c = unicode ? /** @type {number} */ (input.codePointAt(p)) : input.charCodeAt(p);
+      if (first.has(c)) return p;
+      p += c > 0xffff ? 2 : 1;
+    }
+    return -1;
+  };
+  const canStart = (/** @type {number} */ p) => !first || (p < len && first.has(unicode ? /** @type {number} */ (input.codePointAt(p)) : input.charCodeAt(p)));
+
   /** @type {Int32Array | null} */
   let matched = null;
-  let pos = start;
+  let pos = sticky ? start : candidate(start);
+  if (pos < 0 || (sticky && !canStart(pos))) {
+    if (stats) stats.steps += steps;
+    scratch.generation = generation;
+    return null;
+  }
   generation++;
   addThread(clist, 0, empty, pos, 0);
   for (;;) {
@@ -145,12 +177,24 @@ export function run(program, input, start, sticky, unicode, stats) {
     }
     if (pos >= len) break;
     // Not anchored: a new attempt starts at the next position, with the lowest priority.
-    if (!matched && !sticky) addThread(nlist, 0, empty, next, 0);
-    if (nlist.length === 0 && (matched || sticky)) break;
+    if (!matched && !sticky && canStart(next)) addThread(nlist, 0, empty, next, 0);
+    if (nlist.length === 0) {
+      if (matched || sticky) break;
+      // Nothing alive: jump to the next place a match could start.
+      const p = candidate(next);
+      if (p < 0) break;
+      generation++;
+      clist.length = 0;
+      addThread(clist, 0, empty, p, 0);
+      pos = p;
+      continue;
+    }
     [clist, nlist] = [nlist, clist];
     pos = next;
   }
   if (stats) stats.steps += steps;
+  scratch.generation = generation;
+  for (const list of scratch.lists) list.slots.fill(/** @type {any} */ (undefined), 0, list.length); // let captured arrays be freed
   return matched;
 }
 

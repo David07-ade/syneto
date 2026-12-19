@@ -1,0 +1,230 @@
+# Steady
+
+**A JavaScript regular expression engine that cannot be frozen.**
+
+**Discipline: Precision.**
+
+```
+npm test          # runs the full suite: 156 tests, about 10 seconds, no dependencies to install
+```
+
+Requires Node.js 22 or newer (developed and tested on Node 26). There is nothing to install: Steady uses only
+the standard library, and the tests use Node's built-in test runner.
+
+---
+
+## The problem
+
+JavaScript's built-in `RegExp`, like the engines in Python, Java, Ruby and .NET, is a *backtracking* engine.
+For some patterns it tries every way of splitting the text, which can take exponential time:
+
+```js
+/^(a+)+$/.test("a".repeat(40) + "!")   // V8 is still running after 5 seconds; at 50 characters, days
+```
+
+This is called ReDoS (regular expression denial of service), and it has taken down real services:
+
+- **Stack Overflow, July 2016.** A post with 20,000 consecutive spaces hit `^[\s\u200c]+|[\s\u200c]+$`.
+  The home page was down for 34 minutes.
+- **Cloudflare, July 2019.** A firewall rule containing `.*(?:.*=.*)` used up the CPU on every server
+  handling HTTP traffic worldwide for 27 minutes.
+
+Any service that runs a pattern it did not write, or a fixed pattern on text it does not control,
+is exposed: search boxes, log filters, form validators, routing rules.
+
+## What Steady does
+
+Steady is a drop-in replacement for `RegExp`, written from scratch in JavaScript, whose matching time
+is **linear in the length of the text, for every pattern and every input**. Same answers as `RegExp`:
+the match, every capture group, named groups, `index`, `lastIndex`, `indices` (`d` flag), and the
+results of `replace`, `split`, `match`, `matchAll` and `search`.
+
+```js
+import { SteadyRegExp } from "./src/index.js";
+
+const re = new SteadyRegExp("^(a+)+$");
+re.test("a".repeat(1_000_000) + "!");               // false, in about a second
+
+"2026-12-19".replace(new SteadyRegExp("(\\d+)-(\\d+)-(\\d+)"), "$3/$2/$1");   // "19/12/2026"
+```
+
+There is also a `grep`-style command that is safe to run on untrusted patterns and files:
+
+```
+node bin/steady.js -n "(?<year>\d{4})-\d\d" notes.txt
+node bin/steady.js --json -i "error|warn" app.log
+node bin/steady.js --help
+```
+
+### The attacks, measured
+
+`node bench/redos.js` (Node 26, V8 14.6; RegExp runs in a worker that is stopped after 5 seconds):
+
+| Attack | Pattern | Text length | RegExp | Steady |
+|---|---|---|---|---|
+| Nested quantifier | `^(a+)+$` | 41 | > 5 s (stopped) | 1 ms |
+| Overlapping alternation | `^(a\|aa)+$` | 41 | > 5 s (stopped) | < 1 ms |
+| Name validation | `^(\w+\s?)*$` | 41 | > 5 s (stopped) | < 1 ms |
+| Email validation | `^([a-zA-Z0-9])(([\-.]\|[_]+)?…` | 41 | > 5 s (stopped) | < 1 ms |
+| Java class name | `^(([a-z])+.)+[A-Z]([a-z])+$` | 41 | > 5 s (stopped) | < 1 ms |
+| Stack Overflow outage, 2016 | `^[\s\u200c]+\|[\s\u200c]+$` | 100,002 | > 5 s (stopped) | 57 ms |
+| Cloudflare outage, 2019 | `.*(?:.*=.*)` | 100,000 | > 5 s (stopped) | 42 ms |
+| Trailing whitespace | `\s+$` | 100,001 | > 5 s (stopped) | 45 ms |
+
+## How correctness is checked
+
+"Linear time" is easy to claim and "same results as RegExp" is easy to get almost right, so both are tested
+far beyond hand-written examples.
+
+| Test file | What it proves |
+|---|---|
+| `test/differential.test.js` | 4,000 grammar-generated patterns × 6 texts × several `lastIndex` values, plus 4,000 patterns of random token soup. Every observable result must equal the built-in `RegExp`'s: syntax error or not, match, groups, index, indices, lastIndex, and replace/split/match/matchAll/search output. Seeded, so any failure replays exactly. Long runs: `DIFF_SEEDS=200000 npm test`. |
+| `test/redos.test.js` | Each attack above on 100,000 characters stays under the proven step bound; doubling the attack exactly doubles the work; a megabyte against `^(a+)+$` finishes; the bound holds for 2,000 random patterns. Work is counted in VM steps, not milliseconds, so these tests cannot flake on a slow machine. |
+| `test/semantics.test.js` | 90 hand-written cases for the rules that are easy to get wrong, each with its expected value written out (not computed) and also checked against RegExp. |
+| `test/hostile.test.js` | Empty and 5-million-character texts, 5,000-way alternations, nesting 100,000 deep, huge repetition counts, every limit, odd-typed inputs (`null`, numbers, objects, Symbols), lone surrogates, NUL, and 20,000 patterns of random UTF-16 soup that must never crash. |
+| `test/modifiers.test.js` | ES2025 flag modifiers `(?i:…)`, `(?-i:…)`, `(?m:…)`, `(?s:…)`. |
+| `test/v8-deviations.test.js` | Four places where V8 disagrees with the ECMAScript specification (below). |
+| `test/cli.test.js` | The command-line tool, run as a real process. |
+
+During development the differential test also ran on **520,000 random patterns** (seeds 1 to 20,000 and 100,000 to 600,000).
+It found two real bugs in Steady, both fixed and now covered by tests (see "Decisions").
+
+### Edge cases covered
+
+Each line has tests behind it.
+
+- **Capture semantics:** a group inside a loop reports its last iteration and is cleared at each new one
+  (`/(?:(a)|b)+/` on `"ab"` gives `undefined` for group 1); leftmost-first, not leftmost-longest (`/a|ab/` on `"ab"` is `"a"`).
+- **The empty-iteration rule:** a loop pass that matches nothing fails, so `/(a*)*/` on `"b"` gives group 1
+  `undefined` but `/(a*)+/` gives `""`; and lazy bodies inside loops (`/(?:a*?)*/` on `"aa"` is `"aa"`).
+- **Unicode:** with `u`, the text is code points, `.` matches a whole emoji, `\u{…}` and `\p{…}`/`\P{…}` work,
+  a `lastIndex` that falls inside a surrogate pair starts at the pair. Without `u`, an emoji is two code units.
+- **Case-insensitive matching** follows the spec exactly: without `u`, upper-case canonical forms that never
+  map non-ASCII to ASCII (`/s/i` does not match `ſ`); with `u`, Unicode 17 simple case folding from
+  `CaseFolding.txt` (`/s/iu` matches `ſ`, `/k/iu` matches the Kelvin sign, `/\w/iu` matches `ſ`).
+- **Annex B web syntax** (without `u`): `]`, `{` and `}` as literals, `\c` without a letter, legacy octal
+  `\101`, `\8`, `[\d-z]`, `\k` with no named groups, `\u{2}` meaning `uu`.
+- **ES2025 features:** duplicate named groups in different alternatives, flag modifier groups.
+- **`lastIndex`** is converted like the spec's ToLength (`-5`, `NaN`, `"1"`, `1.9`, `Infinity`, objects).
+- **Syntax errors:** everything `RegExp` rejects, Steady rejects, as a `SyntaxError` with a RegExp-style message.
+
+### What Steady does not handle
+
+These are refused with a clear `SyntaxError` whose `code` says why. Nothing else is refused.
+
+| Not supported | `code` | Why |
+|---|---|---|
+| Backreferences `\1`, `\k<name>` | `"unsupported"` | Matching with backreferences is NP-hard; no linear-time engine supports them. |
+| Lookahead and lookbehind `(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)` | `"unsupported"` | Possible in linear time (see "What's next"), not done yet. |
+| The `v` flag (Unicode sets) | `"unsupported"` | Not done yet. |
+| Repetition counts above 1,000 (`a{1001}`) | `"too-large"` | Each repetition is a copy in the compiled program. RE2 uses the same limit. |
+| Groups nested more than 500 deep | `"too-large"` | Keeps the parser's recursion bounded. |
+| Programs over 50,000 instructions or 200,000 matcher states | `"too-large"` | Bounds memory and the constant in the linear time. |
+
+Speed is the other honest limit. Steady is an interpreter written in JavaScript, and V8's `RegExp` compiles
+to machine code, so on ordinary, non-hostile work Steady is 30 to 60 times slower
+(`node bench/speed.js`: 1 MB of text in 30 to 400 ms, depending on the pattern). Steady's guarantee is that it is
+never *catastrophically* slow, not that it is the fastest.
+
+## Where V8 disagrees with the specification
+
+The differential tests compare Steady with V8, so every disagreement was investigated by hand against the
+ECMAScript 2025 specification. Four turned out to be V8 bugs. `test/v8-deviations.test.js` pins Steady to the
+spec's answer for each, and prints what V8 currently returns.
+
+1. **A negated class before `$` misses an emoji at the end of the text (`u` flag).** `/[^a]$/u.exec("😀")`
+   returns `null` in Node 26. The same for `[\W]$`, `[^\w]$` and `[\D]$`. So a check like `/[^.!?]$/u`
+   ("does this message end without punctuation?") silently fails on any message that ends with an emoji.
+2. **Empty matches inside an emoji (`u` flag).** `/\B/u.exec("K😀").index` is 2, between the two halves of the
+   surrogate pair. With `u` the spec has no such position; the answer is 3.
+3. **`(?i:)` leaks into `\w` outside the group (`u` flag).** `/(?i:)\w/u.test("ſ")` is `true`; outside the group
+   the pattern is case-sensitive, so it should be `false`.
+4. **`(?-i:)` is ignored in some alternations.** `/(?-i: |[\n-a])/i.test("b")` is `true`, though `"b"` is
+   outside the case-sensitive range `\n`–`a`.
+
+We also saw V8 give a different answer for the same `(?i:)` pattern late in a long test run than in a fresh process.
+We could not reduce that one to a reproducible case, so it is not listed as a finding. As a precaution, V8 is
+not used as the reference for `(?i:)` groups: `test/modifiers.test.js` instead checks that `(?i:p)` behaves
+exactly like `p` with the `i` flag, which the spec guarantees.
+
+## How it works
+
+```
+pattern ──parse.js──▶ syntax tree ──compile.js──▶ program ──vm.js──▶ match
+           (ES2025 grammar + Annex B)    (split/jmp/save…)   (Pike VM)
+```
+
+- **`src/parse.js`** is a recursive-descent parser for the full ECMAScript 2025 grammar, with and without `u`.
+  It resolves every character class, including case folding, into a set of code-point ranges at compile time,
+  so matching never thinks about case.
+- **`src/compile.js`** turns the tree into a small instruction set: `set` (test one character), `split`
+  (try two paths, in priority order), `jmp`, `save` (record a capture position), `reset` (clear the
+  captures of a loop body), `mark`/`check` (the empty-iteration rule), `assert` (`^ $ \b \B`) and `match`.
+- **`src/vm.js`** is a Pike VM, the technique behind RE2 and Rust's `regex`. A backtracking engine follows one
+  path at a time and may revisit the same (instruction, position) pair exponentially often. The Pike VM moves
+  all paths forward together, one character at a time, keeping at most one thread per state, so each character
+  costs at most one visit per state. Threads stay in the order a backtracking engine would try them, and the
+  higher-priority thread wins when two meet, so captures come out exactly as in `RegExp`.
+- **`src/charset.js`** holds character sets (sorted ranges, binary search), the spec's two case-canonicalisation
+  algorithms, and `\d \s \w`. `src/casefold.js` is generated from Unicode's `CaseFolding.txt` by
+  `scripts/gen-casefold.mjs`.
+
+## Decisions
+
+- **JavaScript semantics, not RE2's.** Existing linear-time engines (RE2, re2js, Rust `regex`) have their own
+  semantics: different capture rules in loops, no Annex B syntax, different case folding. A replacement for
+  `RegExp` is only safe to drop in if every answer is the same, so the target is the ECMAScript spec, checked
+  against V8.
+- **The hard part: the empty-iteration rule in a Pike VM.** JavaScript fails any loop pass that consumes
+  nothing. That makes the same instruction mean two different things: inside a pass that already consumed a
+  character, or inside a pass that just started here. Treating them as one state (the classic Pike VM) gave
+  wrong answers for patterns like `/(?:a*?)*/`; the 200,000-pattern run found 12. Steady's state is
+  (instruction, *k*), where *k* counts the enclosing loops whose pass started before the current position. A fresh
+  outer pass implies fresh inner passes, so *k* is one number from 0 to the loop depth, and work per character
+  stays bounded by program size × (loop depth + 1). *k* is carried along the thread, not recomputed, so each
+  step costs O(1).
+- **Refuse before pretending.** A pattern that is valid but unsupported is parsed in full first, so a real
+  syntax error always reports the syntax error, and unsupported features are named in the message.
+- **Measure work in steps.** The linear-time tests count VM steps against the bound
+  `(n + 2) × (states + program size)`, which the VM guarantees, instead of timing anything.
+- **The String methods come from the spec, not from us.** `replace`, `split` and the rest call the built-in
+  generic algorithms on `RegExp.prototype`, which use only this object's `exec`, `flags` and `lastIndex`.
+  That gives exact `$1`, `$<name>` and empty-match behaviour without writing it twice; no built-in regex
+  matching runs.
+- **Skip what cannot match.** When no attempt is alive, the VM jumps to the next place a match could start:
+  `indexOf` for a literal prefix, or a first-character set. That made common searches 5 times faster.
+- **Unicode properties.** `\p{…}` sets are built by testing every code point once against a one-character
+  class with the runtime's own Unicode tables, then cached as Steady's own range set. This uses the runtime as
+  a Unicode database only: each test is a single fixed-size character check.
+
+## How AI tools were used
+
+This project was built with Claude Code (Anthropic's Claude) as a pair programmer. The human author chose the
+idea and the Precision lane, and set the bar of exact JavaScript semantics. Claude wrote most of the code and
+tests in conversation, ran the experiments and proposed the designs. The investigation of every differential-test
+failure against the spec (which ones were Steady's bugs and which were V8's) was done together, case by case.
+Every part of the code is explained in comments and in this README, and the author can walk through any of it.
+
+## Project layout
+
+```
+src/index.js         SteadyRegExp: the public API (RegExp-compatible)
+src/parse.js         parser: pattern -> syntax tree
+src/compile.js       compiler: syntax tree -> VM program, start hints, limits
+src/vm.js            Pike VM matcher
+src/charset.js       character sets, case folding, \d \s \w, Unicode properties
+src/casefold.js      generated from Unicode 17 CaseFolding.txt
+src/errors.js        RegexError (a SyntaxError with a code)
+bin/steady.js        grep-style command-line tool
+examples/attacks.js  the ReDoS patterns used by tests, benchmark and demo
+bench/               redos.js (vs RegExp), speed.js (ordinary throughput)
+test/                the suite; test/support has the random generators and the comparison harness
+```
+
+## What's next
+
+- **Lookahead and lookbehind in linear time.** Barrière and Pit-Claudel (PLDI 2024, *Linear Matching of
+  JavaScript Regular Expressions*) show how: compute, for each lookaround, in one extra pass over the text,
+  whether it holds at each position.
+- **The `v` flag:** class set operations and string properties.
+- **Speed:** a lazily built DFA for the common case of "does it match, and where", with the Pike VM only for captures.

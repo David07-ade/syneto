@@ -1,8 +1,8 @@
-// How long the built-in RegExp and Steady take on each attack in examples/attacks.js.
+// How long the built-in RegExp and Syneto take on each attack in examples/attacks.js.
 // RegExp runs in a worker thread that is stopped after a time limit, because on these inputs it
 // can run for longer than the age of the universe. Run: node bench/redos.js
 import { Worker } from "node:worker_threads";
-import { SteadyRegExp } from "../src/index.js";
+import { SynetoRegExp } from "../src/index.js";
 import { ATTACKS } from "../examples/attacks.js";
 
 const LIMIT_MS = Number(process.env.LIMIT_MS ?? 5000);
@@ -28,8 +28,8 @@ function timeBuiltin(pattern, flags, text) {
   });
 }
 
-function timeSteady(pattern, flags, text) {
-  const re = new SteadyRegExp(pattern, flags);
+function timeSyneto(pattern, flags, text) {
+  const re = new SynetoRegExp(pattern, flags);
   const t0 = performance.now();
   re.exec(text);
   return performance.now() - t0;
@@ -42,10 +42,10 @@ for (const a of ATTACKS) {
   const n = a.growth === "exponential" ? 40 : 100_000;
   const text = a.attack(n);
   const builtin = await timeBuiltin(a.pattern, a.flags, text);
-  const steady = timeSteady(a.pattern, a.flags, text);
-  rows.push(`| ${a.name} | \`${a.pattern.length > 40 ? a.pattern.slice(0, 37) + "..." : a.pattern}\` | ${text.length.toLocaleString("en")} | ${fmt(builtin)} | ${fmt(steady)} |`);
-  console.error(`${a.name}: RegExp ${fmt(builtin)}, Steady ${fmt(steady)}`);
+  const syneto = timeSyneto(a.pattern, a.flags, text);
+  rows.push(`| ${a.name} | \`${a.pattern.length > 40 ? a.pattern.slice(0, 37) + "..." : a.pattern}\` | ${text.length.toLocaleString("en")} | ${fmt(builtin)} | ${fmt(syneto)} |`);
+  console.error(`${a.name}: RegExp ${fmt(builtin)}, Syneto ${fmt(syneto)}`);
 }
-console.log(`| Attack | Pattern | Text length | RegExp (V8 ${process.versions.v8}) | Steady |`);
+console.log(`| Attack | Pattern | Text length | RegExp (V8 ${process.versions.v8}) | Syneto |`);
 console.log("|---|---|---|---|---|");
 console.log(rows.join("\n"));

@@ -1,4 +1,4 @@
-// Demo page: runs the same pattern through the built-in RegExp and Steady, each in its own worker.
+// Demo page: runs the same pattern through the built-in RegExp and Syneto, each in its own worker.
 // The built-in engine's worker is terminated if it runs too long, which is the only way to stop it.
 import { ATTACKS } from "../examples/attacks.js";
 
@@ -8,7 +8,7 @@ const ui = {
   preset: $("preset"), note: $("presetNote"), pattern: $("pattern"), flags: $("flags"), text: $("text"),
   size: $("size"), sizeOut: $("sizeOut"), sizeField: $("sizeField"), run: $("run"), stop: $("stop"),
   builtin: $("builtin"), builtinClock: $("builtinClock"), builtinOut: $("builtinOut"), frost: $("frost"),
-  steady: $("steady"), steadyClock: $("steadyClock"), steadyOut: $("steadyOut"), pulse: $("pulsePath"), verdict: $("verdict"),
+  syneto: $("syneto"), synetoClock: $("synetoClock"), synetoOut: $("synetoOut"), pulse: $("pulsePath"), verdict: $("verdict"),
 };
 
 // Presets: the attacks, sized so the built-in engine visibly hangs, plus ordinary patterns that show identical results.
@@ -61,7 +61,7 @@ ui.text.addEventListener("input", () => {
 
 // ---- running ----
 let builtinWorker = null;
-let steadyWorker = null;
+let synetoWorker = null;
 let timer = 0;
 
 const BUILTIN_SOURCE = `onmessage = ({ data: { pattern, flags, text } }) => {
@@ -99,46 +99,46 @@ function stopBuiltin(reason) {
 
 function run() {
   stopBuiltin();
-  steadyWorker?.terminate();
+  synetoWorker?.terminate();
   const pattern = ui.pattern.value;
   const flags = ui.flags.value;
   const text = ui.text.readOnly ? fullText : ui.text.value;
   ui.builtin.classList.remove("frozen", "done");
-  ui.steady.classList.remove("done");
+  ui.syneto.classList.remove("done");
   ui.frost.style.setProperty("--ice", "0");
   ui.verdict.textContent = "";
   ui.builtinOut.textContent = "Running…";
-  ui.steadyOut.textContent = "Running…";
+  ui.synetoOut.textContent = "Running…";
   let builtinResult;
-  let steadyResult;
+  let synetoResult;
   const settle = () => {
-    if (!builtinResult || !steadyResult) return;
+    if (!builtinResult || !synetoResult) return;
     if (builtinResult === "frozen") {
-      ui.verdict.textContent = steadyResult.ok
-        ? `RegExp gave up after ${LIMIT_MS / 1000} seconds. Steady answered in ${fmtMs(steadyResult.ms)}.`
+      ui.verdict.textContent = synetoResult.ok
+        ? `RegExp gave up after ${LIMIT_MS / 1000} seconds. Syneto answered in ${fmtMs(synetoResult.ms)}.`
         : "";
-    } else if (builtinResult.ok && steadyResult.ok) {
-      ui.verdict.textContent = same(builtinResult.result, steadyResult.result) ? "Both engines gave identical results." : "The results differ. Please report this pattern.";
+    } else if (builtinResult.ok && synetoResult.ok) {
+      ui.verdict.textContent = same(builtinResult.result, synetoResult.result) ? "Both engines gave identical results." : "The results differ. Please report this pattern.";
     }
   };
 
-  // Steady
-  steadyWorker = new Worker(new URL("./steady-worker.js", import.meta.url), { type: "module" });
+  // Syneto
+  synetoWorker = new Worker(new URL("./syneto-worker.js", import.meta.url), { type: "module" });
   const s0 = performance.now();
-  steadyWorker.onmessage = ({ data }) => {
-    steadyResult = data;
-    ui.steady.classList.add("done");
+  synetoWorker.onmessage = ({ data }) => {
+    synetoResult = data;
+    ui.syneto.classList.add("done");
     if (data.ok) {
-      ui.steadyClock.textContent = fmtMs(data.ms);
-      ui.steadyOut.textContent = `${describe(data.result)}\n${data.steps.toLocaleString("en")} VM steps for ${text.length.toLocaleString("en")} characters.`;
+      ui.synetoClock.textContent = fmtMs(data.ms);
+      ui.synetoOut.textContent = `${describe(data.result)}\n${data.steps.toLocaleString("en")} VM steps for ${text.length.toLocaleString("en")} characters.`;
       drawPulse(data.steps, text.length);
     } else {
-      ui.steadyClock.textContent = "–";
-      ui.steadyOut.textContent = data.code === "unsupported" || data.code === "too-large" ? `Refused: ${data.error}` : data.error;
+      ui.synetoClock.textContent = "–";
+      ui.synetoOut.textContent = data.code === "unsupported" || data.code === "too-large" ? `Refused: ${data.error}` : data.error;
     }
     settle();
   };
-  steadyWorker.postMessage({ pattern, flags, text });
+  synetoWorker.postMessage({ pattern, flags, text });
   void s0;
 
   // Built-in
@@ -169,7 +169,7 @@ function run() {
   builtinWorker.postMessage({ pattern, flags, text });
 }
 
-/** A flat line with one small blip: Steady's work is level, character after character. */
+/** A flat line with one small blip: Syneto's work is level, character after character. */
 function drawPulse(steps, n) {
   const perChar = n ? steps / n : 0;
   const h = Math.max(4, Math.min(16, perChar / 4));

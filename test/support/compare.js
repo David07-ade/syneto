@@ -1,5 +1,5 @@
-// Runs one pattern through both the built-in RegExp and Steady and describes any difference.
-import { SteadyRegExp } from "../../src/index.js";
+// Runs one pattern through both the built-in RegExp and Syneto and describes any difference.
+import { SynetoRegExp } from "../../src/index.js";
 
 /** Everything observable about an exec result, as JSON. */
 function describe(m, re) {
@@ -28,20 +28,20 @@ function attempt(fn) {
  */
 export function compare(pattern, flags, texts, outcome = {}) {
   const host = attempt(() => new RegExp(pattern, flags));
-  const ours = attempt(() => new SteadyRegExp(pattern, flags));
+  const ours = attempt(() => new SynetoRegExp(pattern, flags));
   const where = `/${pattern}/${flags}`;
   if (host.error) {
     outcome.kind = "syntax";
-    if (!ours.error) return `${where}: RegExp throws "${host.error.message}" but Steady accepts it`;
+    if (!ours.error) return `${where}: RegExp throws "${host.error.message}" but Syneto accepts it`;
     if (!(ours.error instanceof SyntaxError) || ours.error.code !== "syntax") {
-      return `${where}: RegExp throws a syntax error but Steady says "${ours.error.message}"`;
+      return `${where}: RegExp throws a syntax error but Syneto says "${ours.error.message}"`;
     }
     return null;
   }
   if (ours.error) {
     outcome.kind = "unsupported";
     if (ours.error.code === "unsupported" || ours.error.code === "too-large") return null;
-    return `${where}: RegExp accepts it but Steady throws "${ours.error.message}"`;
+    return `${where}: RegExp accepts it but Syneto throws "${ours.error.message}"`;
   }
   outcome.kind = "match";
   const h = host.value;
@@ -51,9 +51,9 @@ export function compare(pattern, flags, texts, outcome = {}) {
   for (const text of texts) {
     if (flags.includes("u") && hostMatchesInsidePair(h, text)) {
       // V8 deviation: with u, the spec only has positions between code points, but V8 can report an
-      // empty match between the two halves of a surrogate pair. Steady must never do that.
+      // empty match between the two halves of a surrogate pair. Syneto must never do that.
       outcome.hostDeviation = (outcome.hostDeviation ?? 0) + 1;
-      if (steadyMatchesInsidePair(s, text)) return `${where} on ${JSON.stringify(text)}: Steady matched inside a surrogate pair`;
+      if (synetoMatchesInsidePair(s, text)) return `${where} on ${JSON.stringify(text)}: Syneto matched inside a surrogate pair`;
       continue;
     }
     const starts = h.global || h.sticky ? [0, 1, 3, text.length] : [0];
@@ -61,7 +61,7 @@ export function compare(pattern, flags, texts, outcome = {}) {
       h.lastIndex = s.lastIndex = start;
       const a = describe(h.exec(text), h);
       const b = describe(s.exec(text), s);
-      if (a !== b) return `${where} on ${JSON.stringify(text)} from lastIndex ${start}:\n  RegExp ${a}\n  Steady ${b}`;
+      if (a !== b) return `${where} on ${JSON.stringify(text)} from lastIndex ${start}:\n  RegExp ${a}\n  Syneto ${b}`;
     }
     const methods = [
       ["replace", (re) => text.replace(re, "<$&|$1|$<n1>|$`>")],
@@ -75,7 +75,7 @@ export function compare(pattern, flags, texts, outcome = {}) {
       const a = attempt(() => fn(h));
       const b = attempt(() => fn(s));
       const show = (x) => (x.error ? `throws ${x.error.message}` : String(x.value));
-      if (show(a) !== show(b)) return `${where} ${name} on ${JSON.stringify(text)}:\n  RegExp ${show(a)}\n  Steady ${show(b)}`;
+      if (show(a) !== show(b)) return `${where} ${name} on ${JSON.stringify(text)}:\n  RegExp ${show(a)}\n  Syneto ${show(b)}`;
     }
   }
   return null;
@@ -96,6 +96,6 @@ function matchesInsidePair(re, text, flagsWithG) {
 function hostMatchesInsidePair(re, text) {
   return matchesInsidePair(re, text, re.flags.replace("y", "").replace("g", "") + "g");
 }
-function steadyMatchesInsidePair(re, text) {
+function synetoMatchesInsidePair(re, text) {
   return matchesInsidePair(re, text, re.flags.replace("y", "").replace("g", "") + "g");
 }

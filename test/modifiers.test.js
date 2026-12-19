@@ -2,13 +2,13 @@
 //
 // V8 cannot be the reference for (?i:) groups. It applies case-insensitive word characters to the
 // whole pattern once any (?i:) appears, it drops a (?-i:) inside some alternations, and in long runs
-// we saw it change its answer for the same pattern. So these tests check Steady against itself:
+// we saw it change its answer for the same pattern. So these tests check Syneto against itself:
 // a group that switches a flag on for the whole pattern must behave exactly like the flag
 // (that equivalence holds by the spec's definition of modifiers), and RegExp is still the
 // reference for the flag version.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SteadyRegExp } from "../src/index.js";
+import { SynetoRegExp } from "../src/index.js";
 import { rng, randomPattern, randomText } from "./support/random.js";
 
 const result = (re, text) => {
@@ -30,8 +30,8 @@ test("(?i:p) behaves like p with the i flag, and (?-i:p) with i like p without i
     }
     let on, off;
     try {
-      on = new SteadyRegExp(`(?i:${p})`, base);
-      off = new SteadyRegExp(`(?-i:${p})`, base + "i");
+      on = new SynetoRegExp(`(?i:${p})`, base);
+      off = new SynetoRegExp(`(?-i:${p})`, base + "i");
     } catch (e) {
       if (e.code === "unsupported" || e.code === "too-large") continue;
       failures.push(`/${p}/${base}: ${e.message}`);
@@ -50,37 +50,37 @@ test("(?i:p) behaves like p with the i flag, and (?-i:p) with i like p without i
 test("(?m:p) and (?s:p) behave like the m and s flags", () => {
   for (const [p, text] of [["^b$", "a\nb\nc"], ["a.b", "a\nb"], ["^a.", "x\na\n"]]) {
     for (const f of ["m", "s"]) {
-      assert.deepEqual(result(new SteadyRegExp(`(?${f}:${p})`), text), result(new RegExp(p, f), text), `(?${f}:${p})`);
+      assert.deepEqual(result(new SynetoRegExp(`(?${f}:${p})`), text), result(new RegExp(p, f), text), `(?${f}:${p})`);
     }
   }
 });
 
 test("a modifier applies only inside its group", () => {
-  const re = new SteadyRegExp("a(?i:b)c");
+  const re = new SynetoRegExp("a(?i:b)c");
   assert.equal(re.test("aBc"), true);
   assert.equal(re.test("AbC"), false);
-  assert.equal(new SteadyRegExp("(?-i:a)b", "i").test("aB"), true);
-  assert.equal(new SteadyRegExp("(?-i:a)b", "i").test("AB"), false);
-  assert.equal(new SteadyRegExp("(?i:a(?-i:b))").test("Ab"), true);
-  assert.equal(new SteadyRegExp("(?i:a(?-i:b))").test("AB"), false);
-  assert.equal(new SteadyRegExp("(?m:^b)|^c").test("a\nc"), false);
-  assert.equal(new SteadyRegExp("(?s:a.)b").test("a\nb"), true);
-  assert.equal(new SteadyRegExp("(?s:a).b").test("a\nb"), false);
+  assert.equal(new SynetoRegExp("(?-i:a)b", "i").test("aB"), true);
+  assert.equal(new SynetoRegExp("(?-i:a)b", "i").test("AB"), false);
+  assert.equal(new SynetoRegExp("(?i:a(?-i:b))").test("Ab"), true);
+  assert.equal(new SynetoRegExp("(?i:a(?-i:b))").test("AB"), false);
+  assert.equal(new SynetoRegExp("(?m:^b)|^c").test("a\nc"), false);
+  assert.equal(new SynetoRegExp("(?s:a.)b").test("a\nb"), true);
+  assert.equal(new SynetoRegExp("(?s:a).b").test("a\nb"), false);
 });
 
 // The spec cases where V8 differs. Each comment gives the spec rule that decides the answer.
 test("spec: \\w outside a (?i:) group keeps case-sensitive word characters, even with u", () => {
   // WordCharacters(rer) uses the record of the enclosing modifiers, so U+017F (ſ) is a word
   // character only where i and u are both on. V8 answers true here.
-  assert.equal(new SteadyRegExp("(?i:)\\w", "u").test("ſ"), false);
-  assert.equal(new SteadyRegExp("(?i:\\w)", "u").test("ſ"), true);
-  assert.equal(new SteadyRegExp("\\w", "iu").test("ſ"), true);
+  assert.equal(new SynetoRegExp("(?i:)\\w", "u").test("ſ"), false);
+  assert.equal(new SynetoRegExp("(?i:\\w)", "u").test("ſ"), true);
+  assert.equal(new SynetoRegExp("\\w", "iu").test("ſ"), true);
 });
 
 test("spec: (?-i:) inside an alternation still turns case-insensitivity off", () => {
   // V8 matches "b" here; the class [\n-a] is case-sensitive inside (?-i:), and "b" is not in it.
-  assert.equal(new SteadyRegExp("(?-i: |[\\n-a])", "i").test("b"), false);
-  assert.equal(new SteadyRegExp("(?-i:[\\n-a])", "i").test("b"), false);
+  assert.equal(new SynetoRegExp("(?-i: |[\\n-a])", "i").test("b"), false);
+  assert.equal(new SynetoRegExp("(?-i:[\\n-a])", "i").test("b"), false);
 });
 
 test("syntax errors in modifier groups match RegExp", () => {
@@ -93,7 +93,7 @@ test("syntax errors in modifier groups match RegExp", () => {
     }
     let ourError = null;
     try {
-      new SteadyRegExp(p);
+      new SynetoRegExp(p);
     } catch (e) {
       ourError = e;
     }

@@ -6,7 +6,7 @@
   --line: #d3d8de;
   --ice: #cfe9ff;
   --ice-deep: #7fb8e6;
-  --steady: #c2861a;
+  --syneto: #c2861a;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -22,7 +22,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 .top { display: flex; justify-content: space-between; align-items: center; padding: 20px clamp(20px, 5vw, 64px); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; letter-spacing: -0.01em; }
-.logo { width: 30px; height: 30px; color: var(--steady); }
+.logo { width: 30px; height: 30px; color: var(--syneto); }
 .repo { font-weight: 500; }
 
 main { padding: 0 clamp(20px, 5vw, 64px) 48px; max-width: 1240px; margin: 0 auto; }
@@ -62,10 +62,10 @@ input[type="range"] { padding: 0; accent-color: var(--ink); border: 0; backgroun
 .engine header p { margin: 2px 0 0; color: var(--ink-2); font-size: 0.86rem; }
 .clock { font: 600 clamp(2.4rem, 4.5vw, 3.6rem)/1 var(--sans); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .outcome { white-space: pre-wrap; font-family: var(--mono); font-size: 0.84rem; color: var(--ink-2); word-break: break-word; position: relative; z-index: 2; }
-.steady .clock { color: var(--ink); }
-.steady.done .clock { color: var(--steady); }
+.syneto .clock { color: var(--ink); }
+.syneto.done .clock { color: var(--syneto); }
 .pulse { width: 100%; height: 40px; margin-top: auto; }
-.pulse path { stroke: var(--steady); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.pulse path { stroke: var(--syneto); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .stop {
   position: relative; z-index: 3; align-self: start; font: 600 0.88rem var(--sans); background: transparent; border: 1px solid var(--ink-2);
   border-radius: 8px; padding: 7px 12px; cursor: pointer;

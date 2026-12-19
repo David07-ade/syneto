@@ -1,6 +1,6 @@
 // Throughput on ordinary (non-attack) work: one megabyte of text, a few common patterns.
 // Run: node bench/speed.js
-import { SteadyRegExp } from "../src/index.js";
+import { SynetoRegExp } from "../src/index.js";
 
 const text = ("The quick brown fox jumps over the lazy dog. Contact: someone@example.com, 2026-12-19. ").repeat(12_000);
 const cases = [
@@ -13,7 +13,7 @@ const cases = [
 ];
 console.log(`text: ${(text.length / 1e6).toFixed(2)} MB`);
 for (const [name, pattern, flags] of cases) {
-  const ours = new SteadyRegExp(pattern, flags);
+  const ours = new SynetoRegExp(pattern, flags);
   const host = new RegExp(pattern, flags);
   const time = (re) => {
     const t0 = performance.now();
@@ -22,5 +22,5 @@ for (const [name, pattern, flags] of cases) {
   };
   const [ms, n] = time(ours);
   const [hms, hn] = time(host);
-  console.log(`${name.padEnd(18)} steady ${ms.toFixed(0).padStart(6)} ms  RegExp ${hms.toFixed(1).padStart(6)} ms  matches ${n}${n === hn ? "" : " MISMATCH " + hn}`);
+  console.log(`${name.padEnd(18)} syneto ${ms.toFixed(0).padStart(6)} ms  RegExp ${hms.toFixed(1).padStart(6)} ms  matches ${n}${n === hn ? "" : " MISMATCH " + hn}`);
 }

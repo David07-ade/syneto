@@ -1,5 +1,5 @@
 // Differential testing: thousands of generated patterns, flags and texts, each run through both
-// the built-in RegExp and Steady. Every observable result must agree: whether the pattern is
+// the built-in RegExp and Syneto. Every observable result must agree: whether the pattern is
 // accepted, the match, every group, index, indices (d flag), lastIndex, and replace/split/match/
 // matchAll/search output.
 //
@@ -43,7 +43,7 @@ test(`grammar-generated patterns agree with RegExp (${SEEDS} patterns x 6 texts)
   assert.deepEqual(failures.slice(0, 5), []);
 });
 
-test(`token-soup patterns: Steady rejects exactly what RegExp rejects (${SEEDS} patterns)`, (t) => {
+test(`token-soup patterns: Syneto rejects exactly what RegExp rejects (${SEEDS} patterns)`, (t) => {
   const { failures, counts } = sweep((r) => junkPattern(r), 2);
   t.diagnostic(JSON.stringify(counts));
   assert.ok(counts.syntax > SEEDS * 0.4, "most token soup should be a syntax error");

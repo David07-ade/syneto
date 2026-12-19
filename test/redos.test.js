@@ -1,8 +1,8 @@
-// The main claim: no pattern and no text can make Steady hang. The work is measured in
+// The main claim: no pattern and no text can make Syneto hang. The work is measured in
 // instruction visits ("steps"), which is deterministic, so these tests never flake on a slow machine.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SteadyRegExp } from "../src/index.js";
+import { SynetoRegExp } from "../src/index.js";
 import { ATTACKS } from "../examples/attacks.js";
 import { rng, randomPattern, randomText } from "./support/random.js";
 
@@ -23,21 +23,21 @@ const bound = (re, n) => (n + 2) * (re.stateCount + re.programSize);
 
 for (const a of ATTACKS) {
   test(`${a.name}: /${a.pattern}/ on a 100,000-character attack stays within the linear bound`, () => {
-    const re = new SteadyRegExp(a.pattern, a.flags);
+    const re = new SynetoRegExp(a.pattern, a.flags);
     const text = a.attack(100_000);
     const s = steps(re, text);
     assert.ok(s <= bound(re, text.length), `${s} steps > bound ${bound(re, text.length)}`);
   });
 
   test(`${a.name}: doubling the attack at most doubles the work`, () => {
-    const re = new SteadyRegExp(a.pattern, a.flags);
+    const re = new SynetoRegExp(a.pattern, a.flags);
     const small = steps(re, a.attack(20_000));
     const large = steps(re, a.attack(40_000));
     assert.ok(large <= 2.01 * small, `20k: ${small} steps, 40k: ${large} steps`);
   });
 
   test(`${a.name}: same answer as RegExp on attack sizes RegExp can still finish`, () => {
-    const re = new SteadyRegExp(a.pattern, a.flags);
+    const re = new SynetoRegExp(a.pattern, a.flags);
     const host = new RegExp(a.pattern, a.flags);
     for (const n of [0, 1, 2, 5, 12]) {
       const text = a.attack(n);
@@ -53,7 +53,7 @@ test("the step bound holds for 2,000 random patterns on random texts", () => {
     const r = rng(seed * 13 + 3);
     let re;
     try {
-      re = new SteadyRegExp(randomPattern(r), r.pick(["", "i", "u", "gimsu", "y"]));
+      re = new SynetoRegExp(randomPattern(r), r.pick(["", "i", "u", "gimsu", "y"]));
     } catch {
       continue;
     }
@@ -66,14 +66,14 @@ test("the step bound holds for 2,000 random patterns on random texts", () => {
 });
 
 test("an exponential pattern on a megabyte of text finishes", () => {
-  const re = new SteadyRegExp("^(a+)+$");
+  const re = new SynetoRegExp("^(a+)+$");
   const text = "a".repeat(1_000_000) + "!";
   assert.equal(re.test(text), false);
   assert.ok(re.stats.steps <= bound(re, text.length));
 });
 
 test("nested quantifiers inside counted repetition: ((a*)*b?){10} on 50,000 characters", () => {
-  const re = new SteadyRegExp("^((a*)*b?){10}$");
+  const re = new SynetoRegExp("^((a*)*b?){10}$");
   const text = "a".repeat(50_000) + "c";
   assert.equal(re.test(text), false);
   assert.ok(re.stats.steps <= bound(re, text.length));

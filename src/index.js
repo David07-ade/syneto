@@ -1,5 +1,5 @@
 // @ts-check
-// Public API: SteadyRegExp, a drop-in replacement for RegExp whose matching time is linear in the
+// Public API: SynetoRegExp, a drop-in replacement for RegExp whose matching time is linear in the
 // length of the text. Results (match, groups, index, lastIndex, indices) follow the built-in RegExp.
 import { parse } from "./parse.js";
 import { compile } from "./compile.js";
@@ -21,14 +21,14 @@ function toLength(/** @type {unknown} */ v) {
   return Math.min(n, Number.MAX_SAFE_INTEGER);
 }
 
-export class SteadyRegExp {
+export class SynetoRegExp {
   /**
-   * @param {string | RegExp | SteadyRegExp} [pattern]
+   * @param {string | RegExp | SynetoRegExp} [pattern]
    * @param {string} [flags]
    */
   constructor(pattern, flags) {
     let source;
-    if (pattern instanceof SteadyRegExp || pattern instanceof RegExp) {
+    if (pattern instanceof SynetoRegExp || pattern instanceof RegExp) {
       source = pattern.source === "(?:)" ? "" : rawSource(pattern);
       if (flags === undefined) flags = pattern.flags;
     } else source = pattern === undefined ? "" : `${pattern}`; // a template literal applies ToString: Symbols throw TypeError
@@ -59,7 +59,7 @@ export class SteadyRegExp {
   }
 
   static get [Symbol.species]() {
-    return SteadyRegExp;
+    return SynetoRegExp;
   }
 
   get source() {
@@ -240,9 +240,9 @@ export class SteadyRegExp {
   }
 }
 
-/** The pattern as the user wrote it, recovered from RegExp's escaped `source`. @param {RegExp | SteadyRegExp} re */
+/** The pattern as the user wrote it, recovered from RegExp's escaped `source`. @param {RegExp | SynetoRegExp} re */
 function rawSource(re) {
-  return re instanceof SteadyRegExp ? re._source : re.source;
+  return re instanceof SynetoRegExp ? re._source : re.source;
 }
 
 /**

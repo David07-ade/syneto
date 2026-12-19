@@ -120,7 +120,7 @@ class Parser {
 
   /** @param {string} feature */
   reject(feature) {
-    this.refused ??= { reason: `${feature} cannot be matched in linear time, so Steady does not support them`, code: "unsupported" };
+    this.refused ??= { reason: `${feature} cannot be matched in linear time, so Syneto does not support them`, code: "unsupported" };
   }
 
   /** Code point (u) or code unit at pos, or -1 at the end. */
@@ -247,7 +247,7 @@ class Parser {
     const greedy = !this.eat("?");
     if (min > max) this.fail("numbers out of order in {} quantifier");
     if (min > MAX_REPEAT || (max !== Infinity && max > MAX_REPEAT)) {
-      this.refused ??= { reason: `repetition counts above ${MAX_REPEAT} are over Steady's size limit`, code: "too-large" };
+      this.refused ??= { reason: `repetition counts above ${MAX_REPEAT} are over Syneto's size limit`, code: "too-large" };
     }
     return { type: "repeat", min, max, greedy, body: atom, firstGroup, lastGroup, firstLook, lastLook };
   }

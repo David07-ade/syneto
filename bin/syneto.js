@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// steady: grep with a regex engine that cannot be frozen. Safe to run on patterns and files you
+// syneto: grep with a regex engine that cannot be frozen. Safe to run on patterns and files you
 // do not trust: matching time is linear in the size of the input, whatever the pattern.
 import { readFileSync } from "node:fs";
-import { SteadyRegExp } from "../src/index.js";
+import { SynetoRegExp } from "../src/index.js";
 
-const USAGE = `Usage: steady [options] PATTERN [FILE...]
+const USAGE = `Usage: syneto [options] PATTERN [FILE...]
 
 Prints the lines that match PATTERN, a JavaScript regular expression.
 Reads standard input when no FILE is given, or when FILE is "-".
@@ -51,7 +51,7 @@ function main() {
   try {
     args = parseArgs(process.argv.slice(2));
   } catch (e) {
-    process.stderr.write(`steady: ${e.message}\n${USAGE}\n`);
+    process.stderr.write(`syneto: ${e.message}\n${USAGE}\n`);
     return 2;
   }
   if (args.help) {
@@ -61,10 +61,10 @@ function main() {
   const { pattern, files, opts } = args;
   let re;
   try {
-    new SteadyRegExp(pattern, opts.flags); // validate first, so errors show the flags the user typed
-    re = new SteadyRegExp(pattern, opts.flags + "g");
+    new SynetoRegExp(pattern, opts.flags); // validate first, so errors show the flags the user typed
+    re = new SynetoRegExp(pattern, opts.flags + "g");
   } catch (e) {
-    process.stderr.write(`steady: ${e.message}\n`);
+    process.stderr.write(`syneto: ${e.message}\n`);
     return 2;
   }
   let anyMatch = false;
@@ -79,7 +79,7 @@ function main() {
     try {
       text = readFileSync(file === "-" ? 0 : file, "utf8");
     } catch (e) {
-      process.stderr.write(`steady: ${file}: ${e.code === "ENOENT" ? "No such file" : e.message}\n`);
+      process.stderr.write(`syneto: ${file}: ${e.code === "ENOENT" ? "No such file" : e.message}\n`);
       failed = true;
       continue;
     }

@@ -1,8 +1,8 @@
-# Steady
+# Syneto
 
 **A JavaScript regular expression engine that cannot be frozen.**
 
-**Try it:** the demo page (`docs/`) runs a ReDoS attack through the built-in `RegExp` and through Steady side by
+**Try it:** the demo page (`docs/`) runs a ReDoS attack through the built-in `RegExp` and through Syneto side by
 side. Run it locally with any static server from the repository root, for example
 `npx serve .` and open `/docs/`, or see the live link in the submission.
 
@@ -12,7 +12,7 @@ side. Run it locally with any static server from the repository root, for exampl
 npm test          # runs the full suite: 179 tests, about 10 seconds, no dependencies to install
 ```
 
-Requires Node.js 22 or newer (developed and tested on Node 26). There is nothing to install: Steady uses only
+Requires Node.js 22 or newer (developed and tested on Node 26). There is nothing to install: Syneto uses only
 the standard library, and the tests use Node's built-in test runner.
 
 ---
@@ -36,9 +36,9 @@ This is called ReDoS (regular expression denial of service), and it has taken do
 Any service that runs a pattern it did not write, or a fixed pattern on text it does not control,
 is exposed: search boxes, log filters, form validators, routing rules.
 
-## What Steady does
+## What Syneto does
 
-Steady is a drop-in replacement for `RegExp`, written from scratch in JavaScript, whose matching time
+Syneto is a drop-in replacement for `RegExp`, written from scratch in JavaScript, whose matching time
 is **linear in the length of the text, for every pattern and every input**. Same answers as `RegExp`:
 the match, every capture group, named groups, `index`, `lastIndex`, `indices` (`d` flag), and the
 results of `replace`, `split`, `match`, `matchAll` and `search`.
@@ -46,32 +46,32 @@ results of `replace`, `split`, `match`, `matchAll` and `search`.
 It supports all of JavaScript's regex syntax except backreferences, **including lookahead and lookbehind**
 with their captures, Unicode property escapes, case-insensitive Unicode matching, named and duplicate named
 groups, ES2025 flag modifiers and the web-compatibility (Annex B) syntax. Of 14,703 valid patterns from the
-test generator, Steady runs 99.4%. V8's own experimental linear-time engine
+test generator, Syneto runs 99.4%. V8's own experimental linear-time engine
 (`node --enable-experimental-regexp-engine`, flag `l`) accepts 30.5% of them: it refuses the `i` flag,
 `\p{…}`, modifiers and most lookarounds.
 
 ```js
-import { SteadyRegExp } from "./src/index.js";
+import { SynetoRegExp } from "./src/index.js";
 
-const re = new SteadyRegExp("^(a+)+$");
+const re = new SynetoRegExp("^(a+)+$");
 re.test("a".repeat(1_000_000) + "!");               // false, in about a second
 
-"2026-12-19".replace(new SteadyRegExp("(\\d+)-(\\d+)-(\\d+)"), "$3/$2/$1");   // "19/12/2026"
+"2026-12-19".replace(new SynetoRegExp("(\\d+)-(\\d+)-(\\d+)"), "$3/$2/$1");   // "19/12/2026"
 ```
 
 There is also a `grep`-style command that is safe to run on untrusted patterns and files:
 
 ```
-node bin/steady.js -n "(?<year>\d{4})-\d\d" notes.txt
-node bin/steady.js --json -i "error|warn" app.log
-node bin/steady.js --help
+node bin/syneto.js -n "(?<year>\d{4})-\d\d" notes.txt
+node bin/syneto.js --json -i "error|warn" app.log
+node bin/syneto.js --help
 ```
 
 ### The attacks, measured
 
 `node bench/redos.js` (Node 26, V8 14.6; RegExp runs in a worker that is stopped after 5 seconds):
 
-| Attack | Pattern | Text length | RegExp | Steady |
+| Attack | Pattern | Text length | RegExp | Syneto |
 |---|---|---|---|---|
 | Nested quantifier | `^(a+)+$` | 41 | > 5 s (stopped) | 1 ms |
 | Overlapping alternation | `^(a\|aa)+$` | 41 | > 5 s (stopped) | < 1 ms |
@@ -98,7 +98,7 @@ far beyond hand-written examples.
 | `test/cli.test.js` | The command-line tool, run as a real process. |
 
 During development the differential test also ran on **820,000 random patterns**, the last 320,000 of them
-with lookarounds, ending with zero differences. Along the way it found two real bugs in Steady, both fixed and
+with lookarounds, ending with zero differences. Along the way it found two real bugs in Syneto, both fixed and
 now covered by tests (see "Decisions"), and the four V8 bugs below.
 
 ### Edge cases covered
@@ -122,9 +122,9 @@ Each line has tests behind it.
   matches right to left, so in `/(?<=(\d+)(\d+))$/` on `"1053"` the second group is greedy first
   (`"1"`, `"053"`); groups in a negative lookaround are always `undefined`; Annex B quantified lookaheads
   (`(?=(a))*`); lookarounds nested in lookarounds and inside loops.
-- **Syntax errors:** everything `RegExp` rejects, Steady rejects, as a `SyntaxError` with a RegExp-style message.
+- **Syntax errors:** everything `RegExp` rejects, Syneto rejects, as a `SyntaxError` with a RegExp-style message.
 
-### What Steady does not handle
+### What Syneto does not handle
 
 These are refused with a clear `SyntaxError` whose `code` says why. Nothing else is refused.
 
@@ -136,15 +136,15 @@ These are refused with a clear `SyntaxError` whose `code` says why. Nothing else
 | Groups nested more than 500 deep | `"too-large"` | Keeps the parser's recursion bounded. |
 | Programs over 50,000 instructions or 200,000 matcher states | `"too-large"` | Bounds memory and the constant in the linear time. |
 
-Speed is the other honest limit. Steady is an interpreter written in JavaScript, and V8's `RegExp` compiles
-to machine code, so on ordinary, non-hostile work Steady is 40 to 60 times slower
-(`node bench/speed.js`: 1 MB of text in 30 to 400 ms, depending on the pattern). Steady's guarantee is that it is
+Speed is the other honest limit. Syneto is an interpreter written in JavaScript, and V8's `RegExp` compiles
+to machine code, so on ordinary, non-hostile work Syneto is 40 to 60 times slower
+(`node bench/speed.js`: 1 MB of text in 30 to 400 ms, depending on the pattern). Syneto's guarantee is that it is
 never *catastrophically* slow, not that it is the fastest.
 
 ## Where V8 disagrees with the specification
 
-The differential tests compare Steady with V8, so every disagreement was investigated by hand against the
-ECMAScript 2025 specification. Four turned out to be V8 bugs. `test/v8-deviations.test.js` pins Steady to the
+The differential tests compare Syneto with V8, so every disagreement was investigated by hand against the
+ECMAScript 2025 specification. Four turned out to be V8 bugs. `test/v8-deviations.test.js` pins Syneto to the
 spec's answer for each, and prints what V8 currently returns.
 
 1. **A negated class before `$` misses an emoji at the end of the text (`u` flag).** `/[^a]$/u.exec("😀")`
@@ -202,7 +202,7 @@ pattern ──parse.js──▶ syntax tree ──compile.js──▶ program �
 - **The hard part: the empty-iteration rule in a Pike VM.** JavaScript fails any loop pass that consumes
   nothing. That makes the same instruction mean two different things: inside a pass that already consumed a
   character, or inside a pass that just started here. Treating them as one state (the classic Pike VM) gave
-  wrong answers for patterns like `/(?:a*?)*/`; the 200,000-pattern run found 12. Steady's state is
+  wrong answers for patterns like `/(?:a*?)*/`; the 200,000-pattern run found 12. Syneto's state is
   (instruction, *k*), where *k* counts the enclosing loops whose pass started before the current position. A fresh
   outer pass implies fresh inner passes, so *k* is one number from 0 to the loop depth, and work per character
   stays bounded by program size × (loop depth + 1). *k* is carried along the thread, not recomputed, so each
@@ -218,7 +218,7 @@ pattern ──parse.js──▶ syntax tree ──compile.js──▶ program �
 - **Skip what cannot match.** When no attempt is alive, the VM jumps to the next place a match could start:
   `indexOf` for a literal prefix, or a first-character set. That made common searches 5 times faster.
 - **Unicode properties.** `\p{…}` sets are built by testing every code point once against a one-character
-  class with the runtime's own Unicode tables, then cached as Steady's own range set. This uses the runtime as
+  class with the runtime's own Unicode tables, then cached as Syneto's own range set. This uses the runtime as
   a Unicode database only: each test is a single fixed-size character check.
 
 ## How AI tools were used
@@ -226,20 +226,20 @@ pattern ──parse.js──▶ syntax tree ──compile.js──▶ program �
 This project was built with Claude Code (Anthropic's Claude) as a pair programmer. The human author chose the
 idea and the Precision lane, and set the bar of exact JavaScript semantics. Claude wrote most of the code and
 tests in conversation, ran the experiments and proposed the designs. The investigation of every differential-test
-failure against the spec (which ones were Steady's bugs and which were V8's) was done together, case by case.
+failure against the spec (which ones were Syneto's bugs and which were V8's) was done together, case by case.
 Every part of the code is explained in comments and in this README, and the author can walk through any of it.
 
 ## Project layout
 
 ```
-src/index.js         SteadyRegExp: the public API (RegExp-compatible)
+src/index.js         SynetoRegExp: the public API (RegExp-compatible)
 src/parse.js         parser: pattern -> syntax tree
 src/compile.js       compiler: syntax tree -> VM program, start hints, limits
 src/vm.js            Pike VM matcher
 src/charset.js       character sets, case folding, \d \s \w, Unicode properties
 src/casefold.js      generated from Unicode 17 CaseFolding.txt
 src/errors.js        RegexError (a SyntaxError with a code)
-bin/steady.js        grep-style command-line tool
+bin/syneto.js        grep-style command-line tool
 examples/attacks.js  the ReDoS patterns used by tests, benchmark and demo
 bench/               redos.js (vs RegExp), speed.js (ordinary throughput)
 test/                the suite; test/support has the random generators and the comparison harness

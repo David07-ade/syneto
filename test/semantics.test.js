@@ -2,7 +2,7 @@
 // not computed, and each one is also checked against the built-in RegExp.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SteadyRegExp } from "../src/index.js";
+import { SynetoRegExp } from "../src/index.js";
 
 /**
  * [pattern, flags, text, expected match array or null, expected index]
@@ -138,7 +138,7 @@ const CASES = [
 
 for (const [pattern, flags, text, expected, index] of CASES) {
   test(`/${pattern}/${flags} on ${JSON.stringify(text)}`, () => {
-    const m = new SteadyRegExp(pattern, flags).exec(text);
+    const m = new SynetoRegExp(pattern, flags).exec(text);
     const host = new RegExp(pattern, flags).exec(text);
     if (expected === null) {
       assert.equal(m, null);
@@ -153,37 +153,37 @@ for (const [pattern, flags, text, expected, index] of CASES) {
 }
 
 test("named groups: null-prototype object, in order, undefined when not taking part", () => {
-  const m = new SteadyRegExp("(?<year>\\d{4})-(?<month>\\d\\d)(?:-(?<day>\\d\\d))?").exec("2026-12");
+  const m = new SynetoRegExp("(?<year>\\d{4})-(?<month>\\d\\d)(?:-(?<day>\\d\\d))?").exec("2026-12");
   assert.equal(Object.getPrototypeOf(m.groups), null);
   assert.deepEqual(Object.keys(m.groups), ["year", "month", "day"]);
   assert.deepEqual({ ...m.groups }, { year: "2026", month: "12", day: undefined });
-  assert.equal(new SteadyRegExp("(a)").exec("a").groups, undefined);
+  assert.equal(new SynetoRegExp("(a)").exec("a").groups, undefined);
 });
 
 test("duplicate named groups in different alternatives (ES2025)", () => {
-  const re = new SteadyRegExp("(?<n>a)|(?<n>b)");
+  const re = new SynetoRegExp("(?<n>a)|(?<n>b)");
   assert.equal(re.exec("b").groups.n, "b");
   assert.equal(re.exec("a").groups.n, "a");
-  assert.throws(() => new SteadyRegExp("(?<n>a)(?<n>b)"), { code: "syntax" });
-  assert.throws(() => new SteadyRegExp("(?<n>a)|(?:x|(?<n>b))(?<n>c)"), { code: "syntax" });
+  assert.throws(() => new SynetoRegExp("(?<n>a)(?<n>b)"), { code: "syntax" });
+  assert.throws(() => new SynetoRegExp("(?<n>a)|(?:x|(?<n>b))(?<n>c)"), { code: "syntax" });
 });
 
 test("group names: Unicode identifiers and escapes", () => {
-  assert.equal(new SteadyRegExp("(?<π>x)").exec("x").groups.π, "x");
-  assert.equal(new SteadyRegExp("(?<\\u{3c0}>x)").exec("x").groups.π, "x");
-  assert.equal(new SteadyRegExp("(?<$_1>x)").exec("x").groups.$_1, "x");
-  assert.throws(() => new SteadyRegExp("(?<1a>x)"), { code: "syntax" });
-  assert.throws(() => new SteadyRegExp("(?<>x)"), { code: "syntax" });
+  assert.equal(new SynetoRegExp("(?<π>x)").exec("x").groups.π, "x");
+  assert.equal(new SynetoRegExp("(?<\\u{3c0}>x)").exec("x").groups.π, "x");
+  assert.equal(new SynetoRegExp("(?<$_1>x)").exec("x").groups.$_1, "x");
+  assert.throws(() => new SynetoRegExp("(?<1a>x)"), { code: "syntax" });
+  assert.throws(() => new SynetoRegExp("(?<>x)"), { code: "syntax" });
 });
 
 test("d flag: indices for the match, each group and named groups", () => {
-  const m = new SteadyRegExp("a(?<x>b)?(c)", "d").exec("zac");
+  const m = new SynetoRegExp("a(?<x>b)?(c)", "d").exec("zac");
   assert.deepEqual([...m.indices], [[1, 3], undefined, [2, 3]]);
   assert.deepEqual({ ...m.indices.groups }, { x: undefined });
 });
 
 test("g flag: lastIndex advances and resets after the last match", () => {
-  const re = new SteadyRegExp("a", "g");
+  const re = new SynetoRegExp("a", "g");
   assert.equal(re.exec("aba").index, 0);
   assert.equal(re.lastIndex, 1);
   assert.equal(re.exec("aba").index, 2);
@@ -192,7 +192,7 @@ test("g flag: lastIndex advances and resets after the last match", () => {
 });
 
 test("y flag: matches only at lastIndex", () => {
-  const re = new SteadyRegExp("b", "y");
+  const re = new SynetoRegExp("b", "y");
   assert.equal(re.exec("ab"), null);
   re.lastIndex = 1;
   assert.equal(re.exec("ab").index, 1);
@@ -200,20 +200,20 @@ test("y flag: matches only at lastIndex", () => {
 });
 
 test("lastIndex is converted like the spec's ToLength", () => {
-  const re = new SteadyRegExp("a", "g");
+  const re = new SynetoRegExp("a", "g");
   for (const [value, expected] of [[-5, 0], [NaN, 0], ["1", 1], [1.9, 1], [Infinity, null], [{ valueOf: () => 2 }, 2]]) {
     re.lastIndex = value;
     const m = re.exec("aaaa");
     assert.equal(m === null ? null : m.index, expected, String(value));
   }
-  const plain = new SteadyRegExp("a");
+  const plain = new SynetoRegExp("a");
   plain.lastIndex = 3;
   assert.equal(plain.exec("aaaa").index, 0, "without g or y, lastIndex is ignored");
   assert.equal(plain.lastIndex, 3, "and left unchanged");
 });
 
 test("String methods work through Symbol.replace, split, match, matchAll and search", () => {
-  const re = (p, f) => new SteadyRegExp(p, f);
+  const re = (p, f) => new SynetoRegExp(p, f);
   assert.equal("2026-12-19".replace(re("(\\d+)-(\\d+)-(\\d+)"), "$3/$2/$1"), "19/12/2026");
   assert.equal("a-b".replace(re("(?<x>\\w)", "g"), "[$<x>]"), "[a]-[b]");
   assert.equal("abc".replace(re("b"), (m, i) => `${m.toUpperCase()}${i}`), "aB1c");
@@ -230,7 +230,7 @@ test("String methods work through Symbol.replace, split, match, matchAll and sea
 
 test("source, flags and toString match RegExp", () => {
   for (const [p, f] of [["", ""], ["a/b", "g"], ["[/]", ""], ["\\/", ""], ["a\nb", "m"], ["x", "yusmigd"]]) {
-    const ours = new SteadyRegExp(p, f);
+    const ours = new SynetoRegExp(p, f);
     const host = new RegExp(p, f);
     assert.equal(ours.source, host.source, `source of ${JSON.stringify(p)}`);
     assert.equal(ours.flags, host.flags);
@@ -238,11 +238,11 @@ test("source, flags and toString match RegExp", () => {
   }
 });
 
-test("constructing from a RegExp or a SteadyRegExp copies the pattern, and flags can be replaced", () => {
-  const a = new SteadyRegExp(/a\/b/gi);
+test("constructing from a RegExp or a SynetoRegExp copies the pattern, and flags can be replaced", () => {
+  const a = new SynetoRegExp(/a\/b/gi);
   assert.equal(a.source, "a\\/b");
   assert.equal(a.flags, "gi");
-  assert.equal(new SteadyRegExp(a, "y").flags, "y");
-  assert.equal(new SteadyRegExp(new SteadyRegExp("")).source, "(?:)");
-  assert.equal(new SteadyRegExp().test(""), true);
+  assert.equal(new SynetoRegExp(a, "y").flags, "y");
+  assert.equal(new SynetoRegExp(new SynetoRegExp("")).source, "(?:)");
+  assert.equal(new SynetoRegExp().test(""), true);
 });

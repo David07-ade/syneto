@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Steady: a regex engine that can't be frozen</title>
-<meta name="description" content="Steady is a JavaScript regular expression engine with linear-time matching and the same results as RegExp. Try a ReDoS attack against both.">
+<title>Syneto: a regex engine that can't be frozen</title>
+<meta name="description" content="Syneto is a JavaScript regular expression engine with linear-time matching and the same results as RegExp. Try a ReDoS attack against both.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -14,16 +14,16 @@
 <header class="top">
   <div class="brand">
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 20 L10 20 L13 12 L17 26 L20 16 L29 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span>Steady</span>
+    <span>Syneto</span>
   </div>
-  <a class="repo" href="https://github.com/David07-ade/steady">Source on GitHub</a>
+  <a class="repo" href="https://github.com/David07-ade/syneto">Source on GitHub</a>
 </header>
 
 <main>
   <section class="intro">
     <h1>A regex engine that can't be frozen.</h1>
     <p class="lede">Some regular expressions make JavaScript's built-in engine run for hours on a few dozen characters.
-      Steady gives the same answers as <code>RegExp</code>, but its running time grows in step with the text, whatever the pattern.
+      Syneto gives the same answers as <code>RegExp</code>, but its running time grows in step with the text, whatever the pattern.
       Pick an attack below, or type your own, and run both.</p>
   </section>
 
@@ -67,13 +67,13 @@
         <div class="frost" id="frost" aria-hidden="true"></div>
       </article>
 
-      <article class="engine steady" id="steady">
+      <article class="engine syneto" id="syneto">
         <header>
-          <h2>Steady</h2>
+          <h2>Syneto</h2>
           <p>Linear-time Pike VM, written in JavaScript</p>
         </header>
-        <div class="clock" id="steadyClock">–</div>
-        <div class="outcome" id="steadyOut">Waiting to run.</div>
+        <div class="clock" id="synetoClock">–</div>
+        <div class="outcome" id="synetoOut">Waiting to run.</div>
         <svg class="pulse" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"><path id="pulsePath" d="M0 20 H300" fill="none"/></svg>
       </article>
     </div>
@@ -87,8 +87,8 @@
       <p><strong>Cloudflare, July 2019:</strong> a firewall rule containing <code>.*(?:.*=.*)</code> used up CPU worldwide for 27 minutes.</p>
     </div>
     <div>
-      <h3>How Steady avoids it</h3>
-      <p>Instead of trying one path at a time and backing up, Steady moves every possible path forward together, one character at a time,
+      <h3>How Syneto avoids it</h3>
+      <p>Instead of trying one path at a time and backing up, Syneto moves every possible path forward together, one character at a time,
         keeping at most one copy of each state. Each character costs a bounded amount of work, so no input can make it hang.</p>
       <p>Paths keep the order a backtracking engine would try them, so groups, lookarounds and <code>lastIndex</code> come out exactly as in <code>RegExp</code>.</p>
     </div>
@@ -96,12 +96,12 @@
       <h3>Checked, not claimed</h3>
       <p>Hundreds of thousands of generated patterns compared with <code>RegExp</code> on every observable result,
         and a step-count bound tested on every attack. The tests also found four places where V8 itself breaks the ECMAScript specification.</p>
-      <p><a href="https://github.com/David07-ade/steady#where-v8-disagrees-with-the-specification">Read the findings</a></p>
+      <p><a href="https://github.com/David07-ade/syneto#where-v8-disagrees-with-the-specification">Read the findings</a></p>
     </div>
   </section>
 </main>
 
-<footer class="foot">Steady · Code Olympics Winter 2026, Precision lane · <a href="https://github.com/David07-ade/steady">github.com/David07-ade/steady</a></footer>
+<footer class="foot">Syneto · Code Olympics Winter 2026, Precision lane · <a href="https://github.com/David07-ade/syneto">github.com/David07-ade/syneto</a></footer>
 
 <script type="module" src="demo.js"></script>
 </body>

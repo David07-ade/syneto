@@ -4,10 +4,17 @@
   "description": "A JavaScript regex engine that cannot be frozen: linear-time matching, same results as RegExp.",
   "type": "module",
   "main": "src/index.js",
-  "bin": { "syneto": "bin/syneto.js" },
-  "scripts": {
-    "test": "node --test"
+  "bin": {
+    "syneto": "bin/syneto.js",
+    "syneto-scan": "bin/syneto-scan.js",
+    "syneto-profile": "bin/syneto-profile.js"
   },
-  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "scan": "node bin/syneto-scan.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "license": "MIT"
 }

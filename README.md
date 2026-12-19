@@ -98,8 +98,8 @@ far beyond hand-written examples.
 | `test/v8-deviations.test.js` | Four places where V8 disagrees with the ECMAScript specification (below). |
 | `test/cli.test.js` | The command-line tool, run as a real process. |
 
-During development the differential test also ran on **820,000 random patterns**, the last 320,000 of them
-with lookarounds, ending with zero differences. Along the way it found two real bugs in Syneto, both fixed and
+During development the differential test also ran on **1,120,000 random patterns**: the last 620,000 with
+lookarounds, the last 300,000 also with the `v` flag. The final runs found no difference except the V8 bugs below. Along the way it found two real bugs in Syneto, both fixed and
 now covered by tests (see "Decisions"), and the four V8 bugs below.
 
 ### Edge cases covered

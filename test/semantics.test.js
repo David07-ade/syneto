@@ -128,6 +128,22 @@ const CASES = [
   ["(?<=.)x", "u", "😀x", ["x"], 2],
   ["(?<=^.)x", "u", "😀x", ["x"], 2],
   ["(?<=^.)x", "", "😀x", null],
+  // The v flag: set operations, nested classes, strings, properties of strings.
+  ["[\\p{L}--[a-z]]+", "v", "abcÉΩdef", ["ÉΩ"], 3],
+  ["[\\w&&\\d]+", "v", "ab123", ["123"], 2],
+  ["[[a-z]--[aeiou]]+", "v", "education", ["d"], 1],
+  ["[\\q{abc|d}x]+", "v", "zabcdxabc", ["abcdxabc"], 1],
+  ["[\\q{}a]+?", "v", "aa", ["a"], 0],
+  ["[\\q{ab|c}]", "vi", "AB", ["AB"], 0],
+  ["(?<=[\\q{ab}])c", "v", "abc", ["c"], 2],
+  ["\\p{RGI_Emoji}", "v", "hi 👨‍👩‍👧 x", ["👨‍👩‍👧"], 3],
+  ["\\p{RGI_Emoji_Flag_Sequence}", "v", "go 🇳🇬!", ["🇳🇬"], 3],
+  ["[\\p{RGI_Emoji}--\\q{👍}]+", "v", "👍🇳🇬1️⃣", ["🇳🇬1️⃣"], 2],
+  // With v and i, complements are taken among case-folded characters, so these differ from u.
+  ["\\P{Ll}", "vi", "a", null],
+  ["\\P{Ll}", "ui", "a", ["a"], 0],
+  ["[^a]", "vi", "A", null],
+  ["\\W", "vi", "ſ", null],
   // Escapes.
   ["\\cJ", "", "\n", ["\n"], 0],
   ["\\x41\\u0042", "", "AB", ["AB"], 0],

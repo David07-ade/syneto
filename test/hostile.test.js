@@ -97,10 +97,10 @@ test("errors are SyntaxErrors with RegExp-style messages", () => {
   assert.equal(error.message, "Invalid regular expression: /a(b/g: Unterminated group");
 });
 
-test("flags: unknown, repeated, u with v, and v alone", () => {
+test("flags: unknown, repeated, and u with v", () => {
   for (const f of ["x", "gg", "G", " ", "ii"]) assert.equal(code(() => new SynetoRegExp("a", f)), "syntax", f);
   assert.equal(code(() => new SynetoRegExp("a", "uv")), "syntax");
-  assert.equal(code(() => new SynetoRegExp("a", "v")), "unsupported");
+  assert.equal(code(() => new SynetoRegExp("a", "v")), "ok");
 });
 
 test("non-string text is converted like RegExp converts it", () => {
@@ -164,4 +164,17 @@ test("lookaround tables are reused across a global loop over the same text", () 
   const all = text.match(re);
   assert.equal(all.length, 20_000);
   assert.ok(re.stats.steps < 60 * text.length, `${re.stats.steps} steps: tables were rebuilt per match`);
+});
+
+test("v-flag syntax errors match RegExp", () => {
+  for (const p of ["[a&&&b]", "[a-]", "[^\\q{ab}]", "[a&&b--c]", "[(]", "[a-z&&q]", "[^\\p{RGI_Emoji}]", "\\P{RGI_Emoji}", "[a!!b]", "[&&a]", "[a&&]", "[\\q{a]", "\\q{a}"]) {
+    let host = "ok";
+    try {
+      new RegExp(p, "v");
+    } catch {
+      host = "syntax";
+    }
+    assert.equal(host, "syntax", `RegExp accepts /${p}/v`);
+    assert.equal(code(() => new SynetoRegExp(p, "v")), "syntax", p);
+  }
 });

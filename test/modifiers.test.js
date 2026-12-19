@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SynetoRegExp } from "../src/index.js";
 import { rng, randomPattern, randomText } from "./support/random.js";
+import { hostMatchesInsidePair } from "./support/compare.js";
 
 const result = (re, text) => {
   const m = re.exec(text);
@@ -39,6 +40,8 @@ test("(?i:p) behaves like p with the i flag, and (?-i:p) with i like p without i
     }
     for (let k = 0; k < 5; k++) {
       const text = randomText(r);
+      // Skip the known V8 deviation (an empty match inside a surrogate pair; see v8-deviations.test.js).
+      if (/u/.test(base) && (hostMatchesInsidePair(host.on, text) || hostMatchesInsidePair(host.off, text))) continue;
       const want = JSON.stringify([result(host.on, text), result(host.off, text)]);
       const got = JSON.stringify([result(on, text), result(off, text)]);
       if (want !== got) failures.push(`/${p}/${base} on ${JSON.stringify(text)}: want ${want}, got ${got}`);

@@ -9,7 +9,7 @@ Syneto side by side, each in its own worker. (Locally: serve the repository root
 **Discipline: Precision.**
 
 ```
-npm test          # runs the full suite: 179 tests, about 10 seconds, no dependencies to install
+npm test          # runs the full suite: 194 tests, about 20 seconds, no dependencies to install
 ```
 
 Requires Node.js 22 or newer (developed and tested on Node 26). There is nothing to install: Syneto uses only
@@ -44,8 +44,9 @@ the match, every capture group, named groups, `index`, `lastIndex`, `indices` (`
 results of `replace`, `split`, `match`, `matchAll` and `search`.
 
 It supports all of JavaScript's regex syntax except backreferences, **including lookahead and lookbehind**
-with their captures, Unicode property escapes, case-insensitive Unicode matching, named and duplicate named
-groups, ES2025 flag modifiers and the web-compatibility (Annex B) syntax. Of 14,703 valid patterns from the
+with their captures, **the `v` flag** (set operations like `[\p{L}--[a-z]]`, `\q{…}` strings and emoji
+properties like `\p{RGI_Emoji}`), Unicode property escapes, case-insensitive Unicode matching, named and
+duplicate named groups, ES2025 flag modifiers and the web-compatibility (Annex B) syntax. Of 14,703 valid patterns from the
 test generator, Syneto runs 99.4%. V8's own experimental linear-time engine
 (`node --enable-experimental-regexp-engine`, flag `l`) accepts 30.5% of them: it refuses the `i` flag,
 `\p{…}`, modifiers and most lookarounds.
@@ -117,6 +118,12 @@ Each line has tests behind it.
 - **Annex B web syntax** (without `u`): `]`, `{` and `}` as literals, `\c` without a letter, legacy octal
   `\101`, `\8`, `[\d-z]`, `\k` with no named groups, `\u{2}` meaning `uu`.
 - **ES2025 features:** duplicate named groups in different alternatives, flag modifier groups.
+- **The `v` flag:** nested classes, `&&` and `--` (which cannot be mixed, or applied to a bare range),
+  `\q{…}` strings matched longest first, the reserved double punctuators (`[a!!b]` is an error),
+  `[^…]` refused when it may contain strings, and properties of strings (`\p{RGI_Emoji}`, flags, keycaps,
+  ZWJ sequences) generated from Unicode 17's emoji data files and checked against V8: all 2,760 sequences
+  and every single code point agree. With `v` and `i`, complements are taken among case-folded characters,
+  so `/\P{Ll}/vi` does not match `"a"` while `/\P{Ll}/ui` does.
 - **`lastIndex`** is converted like the spec's ToLength (`-5`, `NaN`, `"1"`, `1.9`, `Infinity`, objects).
 - **Lookarounds:** a lookahead's groups come from its first match and are never backtracked into; lookbehind
   matches right to left, so in `/(?<=(\d+)(\d+))$/` on `"1053"` the second group is greedy first
@@ -131,7 +138,6 @@ These are refused with a clear `SyntaxError` whose `code` says why. Nothing else
 | Not supported | `code` | Why |
 |---|---|---|
 | Backreferences `\1`, `\k<name>` | `"unsupported"` | Matching with backreferences is NP-hard; no linear-time engine supports them. |
-| The `v` flag (Unicode sets) | `"unsupported"` | Not done yet. |
 | Repetition counts above 1,000 (`a{1001}`) | `"too-large"` | Each repetition is a copy in the compiled program. RE2 uses the same limit. |
 | Groups nested more than 500 deep | `"too-large"` | Keeps the parser's recursion bounded. |
 | Programs over 50,000 instructions or 200,000 matcher states | `"too-large"` | Bounds memory and the constant in the linear time. |
@@ -191,7 +197,7 @@ pattern ──parse.js──▶ syntax tree ──compile.js──▶ program �
   higher-priority thread wins when two meet, so captures come out exactly as in `RegExp`.
 - **`src/charset.js`** holds character sets (sorted ranges, binary search), the spec's two case-canonicalisation
   algorithms, and `\d \s \w`. `src/casefold.js` is generated from Unicode's `CaseFolding.txt` by
-  `scripts/gen-casefold.mjs`.
+  `scripts/gen-casefold.mjs`, and `src/emoji.js` from the emoji data files by `scripts/gen-emoji.mjs`.
 
 ## Decisions
 
@@ -238,6 +244,7 @@ src/compile.js       compiler: syntax tree -> VM program, start hints, limits
 src/vm.js            Pike VM matcher
 src/charset.js       character sets, case folding, \d \s \w, Unicode properties
 src/casefold.js      generated from Unicode 17 CaseFolding.txt
+src/emoji.js         generated from Unicode 17 emoji sequence files (properties of strings for v)
 src/errors.js        RegexError (a SyntaxError with a code)
 bin/syneto.js        grep-style command-line tool
 examples/attacks.js  the ReDoS patterns used by tests, benchmark and demo
@@ -247,5 +254,4 @@ test/                the suite; test/support has the random generators and the c
 
 ## What's next
 
-- **The `v` flag:** class set operations and string properties.
 - **Speed:** a lazily built DFA for the common case of "does it match, and where", with the Pike VM only for captures.

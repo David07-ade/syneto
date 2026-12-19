@@ -49,7 +49,7 @@ export function compare(pattern, flags, texts, outcome = {}) {
   if (h.source !== s.source) return `${where}: source ${JSON.stringify(h.source)} vs ${JSON.stringify(s.source)}`;
   if (h.flags !== s.flags) return `${where}: flags ${h.flags} vs ${s.flags}`;
   for (const text of texts) {
-    if (flags.includes("u") && hostMatchesInsidePair(h, text)) {
+    if (/[uv]/.test(flags) && hostMatchesInsidePair(h, text)) {
       // V8 deviation: with u, the spec only has positions between code points, but V8 can report an
       // empty match between the two halves of a surrogate pair. Syneto must never do that.
       outcome.hostDeviation = (outcome.hostDeviation ?? 0) + 1;
@@ -93,7 +93,7 @@ function matchesInsidePair(re, text, flagsWithG) {
   }
   return false;
 }
-function hostMatchesInsidePair(re, text) {
+export function hostMatchesInsidePair(re, text) {
   return matchesInsidePair(re, text, re.flags.replace("y", "").replace("g", "") + "g");
 }
 function synetoMatchesInsidePair(re, text) {

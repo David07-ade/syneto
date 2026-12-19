@@ -22,6 +22,7 @@ export function rng(seed) {
 export const TEXT_CHARS = [
   "a", "a", "b", "b", "c", "A", "B", "0", "1", "_", " ", "-", ".", "\n", "\r", "\u2028",
   "é", "É", "ſ", "s", "S", "K", "k", "\u212a", "ß", "ẞ", "İ", "i", "😀", "\ud83d", "\ude00", "\t", "/", "x", "y",
+  "👨‍👩‍👧", "🇳🇬", "1️⃣", "👋🏽", "&", "q",
 ];
 
 /** A random text of 0 to maxLen characters. */
@@ -71,7 +72,18 @@ function term(r, depth) {
   return atom;
 }
 
+// v-flag class pieces: nested classes, set operations, string disjunctions, properties of strings.
+const V_ITEMS = ["[a-c]", "[^a]", "\\q{ab|c}", "\\q{}", "\\q{👨‍👩‍👧|x}", "\\p{RGI_Emoji}", "\\p{RGI_Emoji_Flag_Sequence}", "\\p{L}", "\\w", "\\d", "[\\q{ab}]", "\\&", "\\-", "&", "&&", "--", "[[a-z]--[aeiou]]"];
+
 function charClass(r) {
+  if (r.chance(0.35)) {
+    // Only meaningful with v (without it, mostly a different literal class), which tests both readings.
+    let s = "[" + (r.chance(0.2) ? "^" : "");
+    const n = r.int(4);
+    const op = r.pick(["", "", "&&", "--"]);
+    for (let i = 0; i < n; i++) s += (i && op ? op : "") + r.pick(V_ITEMS);
+    return s + "]";
+  }
   let s = "[" + (r.chance(0.3) ? "^" : "");
   const n = r.int(4);
   for (let i = 0; i < n; i++) {
@@ -94,5 +106,8 @@ export function junkPattern(r) {
 export function randomFlags(r) {
   let f = "";
   for (const c of "dgimsuy") if (r.chance(0.3)) f += c;
+  // v replaces u a third of the time (u and v together is a syntax error, also worth testing now and then).
+  if (r.chance(0.33)) f = f.includes("u") || r.chance(0.5) ? f.replace("u", "") + "v" : f;
+  else if (r.chance(0.01)) f += f.includes("u") ? "v" : "uv";
   return f;
 }

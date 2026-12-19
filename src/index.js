@@ -39,14 +39,11 @@ export class SynetoRegExp {
         throw new RegexError(source, flags, "Invalid flags", "syntax");
       }
     }
-    if (flags.includes("v")) {
-      if (flags.includes("u")) throw new RegexError(source, flags, "Invalid flags", "syntax");
-      throw new RegexError(source, flags, "the v flag (unicode sets) is not supported yet", "unsupported");
-    }
+    if (flags.includes("v") && flags.includes("u")) throw new RegexError(source, flags, "Invalid flags", "syntax");
     /** @private */ this._source = source;
     /** @private */ this._flags = [...FLAG_ORDER].filter((f) => flags.includes(f)).join("");
     const has = (/** @type {string} */ f) => this._flags.includes(f);
-    const parsed = parse(source, { i: has("i"), m: has("m"), s: has("s"), u: has("u") }, flags);
+    const parsed = parse(source, { i: has("i"), m: has("m"), s: has("s"), u: has("u"), v: has("v") }, flags);
     /** @private */ this._compiled = compile(parsed.ast, parsed.groupCount, parsed.lookCount, source, flags);
     /** @private Lookaround tables for the last text seen: reused by split, matchAll and global loops. */
     this._tableCache = { input: /** @type {string | null} */ (null), tables: /** @type {Uint8Array[]} */ ([]) };
@@ -72,7 +69,9 @@ export class SynetoRegExp {
   get multiline() { return this._flags.includes("m"); }
   get dotAll() { return this._flags.includes("s"); }
   get unicode() { return this._flags.includes("u"); }
-  get unicodeSets() { return false; }
+  get unicodeSets() { return this._flags.includes("v"); }
+  /** @private With u or v, the text is read as code points. */
+  get _codePoints() { return this.unicode || this.unicodeSets; }
   get sticky() { return this._flags.includes("y"); }
 
   /** Size of the compiled program. Matching costs at most a few visits per instruction per character. */
@@ -107,7 +106,7 @@ export class SynetoRegExp {
       const look = looks[id];
       const table = new Uint8Array(input.length + 1);
       run(look.exist, input, look.ahead ? input.length : 0, {
-        slotCount: slots, unicode: this.unicode, backward: look.ahead, tables, scan: table, stats: this.stats,
+        slotCount: slots, unicode: this._codePoints, backward: look.ahead, tables, scan: table, stats: this.stats,
       });
       tables[id] = table;
     }
@@ -128,7 +127,7 @@ export class SynetoRegExp {
     for (const look of looks) {
       if (!look.capture || slots[look.slot] < 0) continue;
       const inner = run(look.capture, input, slots[look.slot], {
-        slotCount, unicode: this.unicode, sticky: true, backward: !look.ahead, tables, stats: this.stats,
+        slotCount, unicode: this._codePoints, sticky: true, backward: !look.ahead, tables, stats: this.stats,
       });
       if (!inner) continue; // cannot happen: the table said the body matches here
       for (let s = 2 * look.firstGroup; s <= 2 * look.lastGroup + 1; s++) slots[s] = inner[s];
@@ -156,12 +155,12 @@ export class SynetoRegExp {
     }
     // With u the text is a list of code points, and a lastIndex that falls inside a surrogate pair
     // refers to the code point that pair forms, so the search starts at the pair's first half.
-    if (this.unicode && lastIndex > 0 && isTrail(input.charCodeAt(lastIndex)) && isLead(input.charCodeAt(lastIndex - 1))) {
+    if (this._codePoints && lastIndex > 0 && isTrail(input.charCodeAt(lastIndex)) && isLead(input.charCodeAt(lastIndex - 1))) {
       lastIndex--;
     }
     const tables = this._tables(input);
     const found = run(this._compiled.main, input, lastIndex, {
-      slotCount: this._compiled.slots, unicode: this.unicode, sticky: this.sticky, tables, stats: this.stats,
+      slotCount: this._compiled.slots, unicode: this._codePoints, sticky: this.sticky, tables, stats: this.stats,
     });
     const slots = found && Int32Array.from(found);
     if (slots) this._fillLookarounds(slots, input, tables);

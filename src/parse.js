@@ -8,7 +8,27 @@
 import { RegexError } from "./errors.js";
 import {
   CharSet, caseClose, DIGITS, SPACES, LINE_TERMINATORS, MAX_BMP, MAX_CODE_POINT, wordChars, propertySet,
+  foldSet, complementFolded, simpleFold,
 } from "./charset.js";
+import { STRING_PROPERTY_DATA } from "./emoji.js";
+
+/** With the v flag, these pairs are reserved inside a class (ES2024 ClassSetReservedDoublePunctuator). */
+const DOUBLE_PUNCTUATORS = ["&&", "!!", "##", "$$", "%%", "**", "++", ",,", "..", "::", ";;", "<<", "==", ">>", "??", "@@", "^^", "``", "~~"];
+/** Characters that must be escaped inside a v-mode class, and punctuators that may be escaped there. */
+const CLASS_SET_SYNTAX = "()[]{}/-\\|";
+const CLASS_SET_RESERVED = "&-!#%,:;<=>@`~";
+/** Unicode properties of strings (only valid with v), from Unicode's emoji data (src/emoji.js). */
+const STRING_PROPERTIES = new Set([
+  "Basic_Emoji", "Emoji_Keycap_Sequence", "RGI_Emoji_Modifier_Sequence", "RGI_Emoji_Flag_Sequence",
+  "RGI_Emoji_Tag_Sequence", "RGI_Emoji_ZWJ_Sequence", "RGI_Emoji",
+]);
+
+/**
+ * A v-mode class value: single characters plus strings (from \q{...}). With the i flag both are
+ * kept in simple-case-folded form, as the spec's MaybeSimpleCaseFolding requires.
+ * mayContainStrings is the spec's syntactic MayContainStrings, which decides whether [^...] is allowed.
+ * @typedef {{ chars: CharSet, strings: Set<string>, mayContainStrings: boolean }} ClassSet
+ */
 
 /** Largest {n,m} bound we accept: each repetition is a copy of the body in the compiled program. */
 export const MAX_REPEAT = 1000;
@@ -79,13 +99,14 @@ export function parse(source, flags, flagText) {
 }
 
 class Parser {
-  /** @param {string} src @param {{ i: boolean, m: boolean, s: boolean, u: boolean }} flags @param {string} flagText */
+  /** @param {string} src @param {{ i: boolean, m: boolean, s: boolean, u: boolean, v?: boolean }} flags @param {string} flagText */
   constructor(src, flags, flagText) {
     this.src = src;
     this.flags = flags;
     this.flagText = flagText;
-    this.u = flags.u;
-    this.max = flags.u ? MAX_CODE_POINT : MAX_BMP;
+    this.u = flags.u || Boolean(flags.v); // v is unicode mode plus the class set syntax
+    this.v = Boolean(flags.v);
+    this.max = this.u ? MAX_CODE_POINT : MAX_BMP;
     this.pos = 0;
     const scan = scanGroups(src);
     this.totalGroups = scan.count;
@@ -266,7 +287,9 @@ class Parser {
       return { type: "set", set: ctx.s ? new CharSet([0, this.max]) : LINE_TERMINATORS.negate(this.max) };
     }
     if (c === ch("(")) return this.group(ctx);
-    if (c === ch("[")) return this.setNode(this.characterClass(ctx), { ...ctx, i: false });
+    if (c === ch("[")) {
+      return this.v ? this.classSetNode(this.nestedClass(ctx), ctx) : this.setNode(this.characterClass(ctx), { ...ctx, i: false });
+    }
     if (c === ch("\\")) return this.atomEscape(ctx);
     if (c === ch("*") || c === ch("+") || c === ch("?")) this.fail("Nothing to repeat");
     if (c === ch("{") && (this.u || this.braces())) this.fail(this.u ? "Lone quantifier brackets" : "Nothing to repeat");
@@ -425,18 +448,206 @@ class Parser {
     else if (k === "w" || k === "W") set = wordChars(this.u, ctx.i);
     else return null;
     this.pos++;
-    return k === k.toUpperCase() ? set.negate(this.max) : set;
+    const negated = k === k.toUpperCase();
+    // With v and i, the complement is taken among case-folded characters (CharacterComplement).
+    if (this.v && ctx.i) return negated ? complementFolded(foldSet(set)) : foldSet(set);
+    return negated ? set.negate(this.max) : set;
   }
 
-  /** \p{...} or \P{...} in unicode mode, with pos at the p. */
-  property() {
+  /** \p{...} or \P{...} in unicode mode, with pos at the p. @param {Ctx} [ctx] */
+  property(ctx) {
     const negated = this.next() === ch("P");
     const m = /^\{([A-Za-z0-9_=]+)\}/.exec(this.src.slice(this.pos, this.pos + 80));
     if (!m) this.fail("Invalid property name");
     this.pos += m[0].length;
+    if (this.v && STRING_PROPERTIES.has(m[1])) this.fail("Invalid property name"); // \P of a string property
     const set = propertySet(m[1]);
     if (!set) this.fail("Invalid property name");
+    if (this.v && ctx?.i) return negated ? complementFolded(foldSet(set)) : foldSet(set);
     return negated ? set.negate(MAX_CODE_POINT) : set;
+  }
+
+  // ---- v flag (ES2024 unicodeSets): nested classes, && and --, \q{strings} ----
+
+  /**
+   * If pos is at \p{Name} for a property of strings (v flag only), parse it and return its set of
+   * code points and sequences; otherwise return null and consume nothing. Pos is at the backslash.
+   * @param {Ctx} ctx @returns {ClassSet | null}
+   */
+  stringProperty(ctx) {
+    if (!this.v) return null;
+    const m = /^\\p\{([A-Za-z_]+)\}/.exec(this.src.slice(this.pos, this.pos + 40));
+    if (!m || !STRING_PROPERTIES.has(m[1])) return null;
+    this.pos += m[0].length;
+    const data = STRING_PROPERTY_DATA[m[1]];
+    const ranges = CharSet.fromRanges(/** @type {Array<[number, number]>} */ (data.ranges));
+    const fold = (/** @type {string} */ x) => (ctx.i ? [...x].map((c) => String.fromCodePoint(simpleFold(/** @type {number} */ (c.codePointAt(0))))).join("") : x);
+    return { chars: ctx.i ? foldSet(ranges) : ranges, strings: new Set(data.strings.map(fold)), mayContainStrings: true };
+  }
+
+  /** A nested class with pos at "[": [...] or [^...]. @param {Ctx} ctx @returns {ClassSet} */
+  nestedClass(ctx) {
+    this.pos++;
+    this.enter();
+    const negated = this.eat("^");
+    const cs = this.classSetExpression(ctx);
+    this.depth--;
+    if (!negated) return cs;
+    if (cs.mayContainStrings) this.fail("Negated character class may contain strings");
+    const chars = ctx.i ? complementFolded(cs.chars) : cs.chars.negate(MAX_CODE_POINT);
+    return { chars, strings: new Set(), mayContainStrings: false };
+  }
+
+  /** The contents of a v-mode class up to and including its "]". @param {Ctx} ctx @returns {ClassSet} */
+  classSetExpression(ctx) {
+    if (this.eat("]")) return { chars: new CharSet([]), strings: new Set(), mayContainStrings: false };
+    const first = this.classSetUnionItem(ctx);
+    let acc = first.cs;
+    const op = this.src.startsWith("&&", this.pos) ? "&&" : this.src.startsWith("--", this.pos) ? "--" : null;
+    if (op) {
+      // Intersection and subtraction take single operands (a range must be wrapped in [...]),
+      // and one class cannot mix them with each other or with union.
+      if (first.isRange) this.fail("Invalid set operation in character class");
+      while (this.eat(op)) {
+        if (op === "&&" && this.peek() === ch("&")) this.fail("Invalid character in character class");
+        const b = this.classSetOperand(ctx).cs;
+        acc = op === "&&"
+          ? { chars: acc.chars.intersect(b.chars), strings: new Set([...acc.strings].filter((x) => b.strings.has(x))),
+              mayContainStrings: acc.mayContainStrings && b.mayContainStrings }
+          : { chars: acc.chars.subtract(b.chars), strings: new Set([...acc.strings].filter((x) => !b.strings.has(x))),
+              mayContainStrings: acc.mayContainStrings };
+      }
+      if (!this.eat("]")) this.fail(this.pos >= this.src.length ? "Unterminated character class" : "Invalid set operation in character class");
+      return acc;
+    }
+    while (!this.eat("]")) {
+      if (this.src.startsWith("&&", this.pos) || this.src.startsWith("--", this.pos)) this.fail("Invalid set operation in character class");
+      const b = this.classSetUnionItem(ctx).cs;
+      acc = { chars: acc.chars.union(b.chars), strings: new Set([...acc.strings, ...b.strings]),
+        mayContainStrings: acc.mayContainStrings || b.mayContainStrings };
+    }
+    return acc;
+  }
+
+  /** An operand, or a range a-z. @param {Ctx} ctx */
+  classSetUnionItem(ctx) {
+    const op = this.classSetOperand(ctx);
+    if (op.single !== undefined && this.peek() === ch("-") && !this.src.startsWith("--", this.pos)) {
+      this.pos++;
+      const hi = this.classSetCharacter();
+      if (op.single > hi) this.fail("Range out of order in character class");
+      const range = CharSet.fromRanges([[op.single, hi]]);
+      return { cs: { chars: ctx.i ? foldSet(range) : range, strings: new Set(), mayContainStrings: false }, isRange: true };
+    }
+    return { cs: op.cs, isRange: false };
+  }
+
+  /**
+   * A nested class, \q{...}, a class escape or one character. `single` is the raw character, so the
+   * caller can tell whether a range may follow.
+   * @param {Ctx} ctx @returns {{ cs: ClassSet, single?: number }}
+   */
+  classSetOperand(ctx) {
+    if (this.pos >= this.src.length) this.fail("Unterminated character class");
+    if (this.peek() === ch("[")) return { cs: this.nestedClass(ctx) };
+    const plain = (/** @type {CharSet} */ chars) => ({ chars, strings: new Set(), mayContainStrings: false });
+    if (this.src.startsWith("\\q{", this.pos)) {
+      this.pos += 3;
+      /** @type {string[]} */
+      const strings = [];
+      let current = "";
+      for (;;) {
+        if (this.eat("}")) break;
+        if (this.eat("|")) {
+          strings.push(current);
+          current = "";
+          continue;
+        }
+        const c = this.classSetCharacter();
+        current += String.fromCodePoint(ctx.i ? simpleFold(c) : c);
+      }
+      strings.push(current);
+      /** @type {Array<[number, number]>} */
+      const singles = [];
+      const multi = new Set();
+      for (const x of strings) {
+        const cps = [...x];
+        if (cps.length === 1) singles.push([/** @type {number} */ (x.codePointAt(0)), /** @type {number} */ (x.codePointAt(0))]);
+        else multi.add(x);
+      }
+      return { cs: { chars: CharSet.fromRanges(singles), strings: multi, mayContainStrings: multi.size > 0 } };
+    }
+    if (this.peek() === ch("\\")) {
+      const k = this.src[this.pos + 1];
+      if (k && "dDsSwW".includes(k)) {
+        this.pos++;
+        return { cs: plain(/** @type {CharSet} */ (this.classEscape(ctx))) };
+      }
+      if (k === "p" || k === "P") {
+        const strings = this.stringProperty(ctx);
+        if (strings) return { cs: strings };
+        this.pos++;
+        return { cs: plain(this.property(ctx)) };
+      }
+    }
+    const c = this.classSetCharacter();
+    return { cs: plain(ctx.i ? foldSet(CharSet.of(c)) : CharSet.of(c)), single: c };
+  }
+
+  /** One ClassSetCharacter: a literal (not a syntax character or reserved pair) or an escape. */
+  classSetCharacter() {
+    if (this.pos >= this.src.length) this.fail("Unterminated character class");
+    if (DOUBLE_PUNCTUATORS.includes(this.src.slice(this.pos, this.pos + 2))) this.fail("Invalid set operation in character class");
+    const c = this.peek();
+    if (c === ch("\\")) {
+      this.pos++;
+      const e = this.peek();
+      if (e < 0) this.fail("\\ at end of pattern");
+      if (e === ch("b")) {
+        this.pos++;
+        return 8;
+      }
+      if (CLASS_SET_RESERVED.includes(String.fromCharCode(e))) {
+        this.pos++;
+        return e;
+      }
+      if (isDigit(e)) {
+        if (e === ch("0") && !isDigit(this.peek(1))) {
+          this.pos++;
+          return 0;
+        }
+        this.fail("Invalid class escape");
+      }
+      if (e === ch("c")) {
+        const x = this.peek(1);
+        if (!isAsciiLetter(x)) this.fail("Invalid class escape");
+        this.pos += 2;
+        return x % 32;
+      }
+      return this.characterEscape();
+    }
+    if (CLASS_SET_SYNTAX.includes(String.fromCharCode(c))) this.fail("Invalid character in character class");
+    return this.next();
+  }
+
+  /**
+   * A v-mode class as a syntax tree node: a plain set, or, when it holds strings, an alternation that
+   * tries the longest strings first, then single characters, then the empty string, as the spec does.
+   * @param {ClassSet} cs @param {Ctx} ctx @returns {Node}
+   */
+  classSetNode(cs, ctx) {
+    const charsNode = /** @type {Node} */ ({ type: "set", set: ctx.i ? caseClose(cs.chars, true) : cs.chars });
+    if (cs.strings.size === 0) return charsNode;
+    const strings = [...cs.strings].sort((a, b) => [...b].length - [...a].length);
+    /** @type {Node[]} */
+    const alts = [];
+    for (const x of strings) {
+      if (x === "") continue;
+      alts.push({ type: "seq", items: [...x].map((cp) => this.setNode(CharSet.of(/** @type {number} */ (cp.codePointAt(0))), ctx)) });
+    }
+    if (!cs.chars.isEmpty()) alts.push(charsNode);
+    if (cs.strings.has("")) alts.push({ type: "empty" });
+    return alts.length === 1 ? alts[0] : { type: "alt", alts };
   }
 
   /** After a backslash outside a class. @param {Ctx} ctx @returns {Node} */
@@ -472,7 +683,13 @@ class Parser {
     }
     const cls = this.classEscape(ctx);
     if (cls) return this.setNode(cls, ctx);
-    if ((c === ch("p") || c === ch("P")) && this.u) return this.setNode(this.property(), ctx);
+    if ((c === ch("p") || c === ch("P")) && this.u) {
+      this.pos--;
+      const strings = this.stringProperty(ctx);
+      if (strings) return this.classSetNode(strings, ctx);
+      this.pos++;
+      return this.setNode(this.property(ctx), ctx);
+    }
     if (c === ch("c")) {
       const letter = this.peek(1);
       if (isAsciiLetter(letter)) {

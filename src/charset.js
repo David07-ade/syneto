@@ -75,6 +75,16 @@ export class CharSet {
     return new CharSet(flat);
   }
 
+  /** @param {CharSet} other */
+  intersect(other) {
+    return this.subtract(other.negate(MAX_CODE_POINT));
+  }
+
+  /** Members of this set that are not in other. @param {CharSet} other */
+  subtract(other) {
+    return this.negate(MAX_CODE_POINT).union(other).negate(MAX_CODE_POINT);
+  }
+
   isEmpty() {
     return this.r.length === 0;
   }
@@ -198,4 +208,35 @@ export function propertySet(body) {
   const set = CharSet.fromRanges(ranges);
   propertyCache.set(body, set);
   return set;
+}
+
+/** Simple case folding as a function (scf in the spec): the folded form of c, or c itself. */
+let foldMap = /** @type {Map<number, number> | null} */ (null);
+export function simpleFold(/** @type {number} */ c) {
+  if (!foldMap) foldMap = new Map(FOLD_FROM.map((from, i) => [from, FOLD_TO[i]]));
+  return foldMap.get(c) ?? c;
+}
+
+/** Every character whose simple case fold is a different character. */
+let unfoldedChars = /** @type {CharSet | null} */ (null);
+function notCanonical() {
+  return (unfoldedChars ??= CharSet.of(...FOLD_FROM));
+}
+
+/**
+ * MaybeSimpleCaseFolding from the spec, for the v flag with i: every member replaced by its
+ * simple case fold. Sets with v and i are kept in this folded form, so complements are taken
+ * within the folded characters only, as the spec's CharacterComplement requires.
+ * @param {CharSet} set
+ */
+export function foldSet(set) {
+  /** @type {Array<[number, number]>} */
+  const folded = [];
+  for (const c of FOLD_FROM) if (set.has(c)) folded.push([simpleFold(c), simpleFold(c)]);
+  return set.subtract(notCanonical()).union(CharSet.fromRanges(folded));
+}
+
+/** CharacterComplement for v with i: the folded characters not in the (folded) set. @param {CharSet} set */
+export function complementFolded(set) {
+  return set.negate(MAX_CODE_POINT).subtract(notCanonical());
 }

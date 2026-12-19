@@ -91,7 +91,7 @@ function scanGroups(src) {
 
 /**
  * @param {string} source
- * @param {{ i: boolean, m: boolean, s: boolean, u: boolean }} flags
+ * @param {{ i: boolean, m: boolean, s: boolean, u: boolean, v?: boolean }} flags
  * @param {string} flagText the flags as written, for error messages
  */
 export function parse(source, flags, flagText) {

@@ -46,10 +46,10 @@ results of `replace`, `split`, `match`, `matchAll` and `search`.
 It supports all of JavaScript's regex syntax except backreferences, **including lookahead and lookbehind**
 with their captures, **the `v` flag** (set operations like `[\p{L}--[a-z]]`, `\q{…}` strings and emoji
 properties like `\p{RGI_Emoji}`), Unicode property escapes, case-insensitive Unicode matching, named and
-duplicate named groups, ES2025 flag modifiers and the web-compatibility (Annex B) syntax. Of 14,703 valid patterns from the
-test generator, Syneto runs 99.4%. V8's own experimental linear-time engine
-(`node --enable-experimental-regexp-engine`, flag `l`) accepts 30.5% of them: it refuses the `i` flag,
-`\p{…}`, modifiers and most lookarounds.
+duplicate named groups, ES2025 flag modifiers and the web-compatibility (Annex B) syntax. Of 13,924 valid patterns from the
+test generator, Syneto runs 99.4% (the rest use backreferences or exceed a size limit). V8's own experimental
+linear-time engine (`node --enable-experimental-regexp-engine`, flag `l`) accepts 26.0% of them: it refuses
+the `i` flag, `\p{…}`, modifiers, most lookarounds and most `v`-flag syntax.
 
 ```js
 import { SynetoRegExp } from "./src/index.js";

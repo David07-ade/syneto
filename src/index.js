@@ -40,7 +40,7 @@ export class SynetoRegExp {
       }
     }
     if (flags.includes("v") && flags.includes("u")) throw new RegexError(source, flags, "Invalid flags", "syntax");
-    /** @private */ this._source = source;
+    /** The pattern as written (internal: read by rawSource below). */ this._source = source;
     /** @private */ this._flags = [...FLAG_ORDER].filter((f) => flags.includes(f)).join("");
     const has = (/** @type {string} */ f) => this._flags.includes(f);
     const parsed = parse(source, { i: has("i"), m: has("m"), s: has("s"), u: has("u"), v: has("v") }, flags);

@@ -248,6 +248,7 @@ function assertion(node, input, pos) {
   if (node.type !== "assert") return false;
   if (node.kind === "start") return pos === 0 || (node.multiline && isLineTerminator(input.charCodeAt(pos - 1)));
   if (node.kind === "end") return pos === input.length || (node.multiline && isLineTerminator(input.charCodeAt(pos)));
+  if (node.kind !== "word" && node.kind !== "notword") return false;
   const before = pos > 0 && node.word.has(input.charCodeAt(pos - 1));
   const after = pos < input.length && node.word.has(input.charCodeAt(pos));
   return (before !== after) === (node.kind === "word");

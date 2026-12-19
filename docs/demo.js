@@ -124,7 +124,6 @@ function run() {
 
   // Syneto
   synetoWorker = new Worker(new URL("./syneto-worker.js", import.meta.url), { type: "module" });
-  const s0 = performance.now();
   synetoWorker.onmessage = ({ data }) => {
     synetoResult = data;
     ui.syneto.classList.add("done");
@@ -139,7 +138,6 @@ function run() {
     settle();
   };
   synetoWorker.postMessage({ pattern, flags, text });
-  void s0;
 
   // Built-in
   builtinWorker = new Worker(builtinUrl);

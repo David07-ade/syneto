@@ -199,6 +199,28 @@ pattern ──parse.js──▶ syntax tree ──compile.js──▶ program �
   algorithms, and `\d \s \w`. `src/casefold.js` is generated from Unicode's `CaseFolding.txt` by
   `scripts/gen-casefold.mjs`, and `src/emoji.js` from the emoji data files by `scripts/gen-emoji.mjs`.
 
+### Why the answers match a backtracking engine
+
+The spec defines matching as a backtracking search: at each choice (an alternative, one more loop pass or not)
+it tries the options in a fixed order and returns the first complete path that succeeds. Order those paths
+by priority; the spec's answer is the highest-priority successful path. The Pike VM finds the same path:
+
+1. **Priority order is kept.** Following empty moves depth-first, the preferred side of each `split` first,
+   lists the threads at a position in exactly the order backtracking would try them. Stepping over a
+   character keeps the relative order. So the threads at every position are always sorted by priority.
+2. **Merging loses nothing.** When two threads reach the same *state* at the same position, everything either
+   can do from there is identical: same instructions, same remaining text, same lookaround answers. Only the
+   captures differ, and the higher-priority thread's captures are the ones backtracking would report.
+   Dropping the lower one never changes the answer. This is why the state must include *k* (see Decisions):
+   without it, two threads that behave differently would be merged.
+3. **The first match wins.** When the highest-priority live thread reaches `match`, every thread behind it
+   has lower priority and is dropped, and the threads ahead of it continue, because they may still find a
+   higher-priority match.
+
+The linear bound follows from point 2: at each position each state is entered at most once, so the work is at
+most (text length + 2) × (states + program size). `test/redos.test.js` checks that bound on every attack
+and on 2,000 random patterns, and the differential tests check that the answers are identical.
+
 ## Decisions
 
 - **JavaScript semantics, not RE2's.** Existing linear-time engines (RE2, re2js, Rust `regex`) have their own

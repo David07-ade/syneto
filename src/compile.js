@@ -1,0 +1,131 @@
+// @ts-check
+// Compiler: syntax tree -> a flat program for the Pike VM in vm.js.
+//
+// Slots hold positions. Slots 2k and 2k+1 are the start and end of group k (group 0 is the whole
+// match). After those come one "mark" slot per loop whose body can match the empty string.
+import { RegexError } from "./errors.js";
+
+/** Program size limit. Matching time is proportional to text length times program size. */
+export const MAX_PROGRAM = 20000;
+
+/**
+ * @typedef {import("./parse.js").Node} Node
+ * @typedef {import("./charset.js").CharSet} CharSet
+ * @typedef {{ op: "set", set: CharSet }
+ *   | { op: "split", x: number, y: number }
+ *   | { op: "jmp", x: number }
+ *   | { op: "save", slot: number }
+ *   | { op: "reset", from: number, to: number }
+ *   | { op: "mark", slot: number }
+ *   | { op: "check", slot: number }
+ *   | { op: "assert", node: Node }
+ *   | { op: "match" }} Inst
+ *   split: try x first, then y (that order is what makes the result match a backtracking engine).
+ *   reset: clear slots from..to, because JavaScript forgets a group's capture at each new loop iteration.
+ *   mark/check: remember where a loop iteration began; an iteration that consumed nothing fails, as in the spec.
+ */
+
+/** Can this node match without consuming a character? */
+function nullable(/** @type {Node} */ n) {
+  switch (n.type) {
+    case "set": return false;
+    case "seq": return n.items.every(nullable);
+    case "alt": return n.alts.some(nullable);
+    case "group": return nullable(n.body);
+    case "repeat": return n.min === 0 || nullable(n.body);
+    default: return true;
+  }
+}
+
+/**
+ * @param {Node} ast @param {number} groupCount
+ * @param {string} source @param {string} flags for error messages
+ */
+export function compile(ast, groupCount, source, flags) {
+  /** @type {Inst[]} */
+  const prog = [];
+  let slots = 2 * (groupCount + 1);
+
+  /** @param {Inst} inst */
+  const emit = (inst) => {
+    if (prog.length >= MAX_PROGRAM) {
+      throw new RegexError(source, flags, `pattern compiles to more than ${MAX_PROGRAM} instructions`, "too-large");
+    }
+    prog.push(inst);
+    return prog.length - 1;
+  };
+
+  /** @param {Node} n */
+  const gen = (n) => {
+    switch (n.type) {
+      case "set": emit({ op: "set", set: n.set }); break;
+      case "empty": break;
+      case "look": break; // never reached: the parser rejects lookaround
+      case "assert": emit({ op: "assert", node: n }); break;
+      case "seq": n.items.forEach(gen); break;
+      case "alt": {
+        /** @type {number[]} */
+        const jumps = [];
+        n.alts.forEach((alt, i) => {
+          if (i === n.alts.length - 1) return gen(alt);
+          const split = emit({ op: "split", x: prog.length + 1, y: -1 });
+          gen(alt);
+          jumps.push(emit({ op: "jmp", x: -1 }));
+          /** @type {{ y: number }} */ (prog[split]).y = prog.length;
+        });
+        for (const j of jumps) /** @type {{ x: number }} */ (prog[j]).x = prog.length;
+        break;
+      }
+      case "group":
+        if (n.index === null) gen(n.body);
+        else {
+          emit({ op: "save", slot: 2 * n.index });
+          gen(n.body);
+          emit({ op: "save", slot: 2 * n.index + 1 });
+        }
+        break;
+      case "repeat": repeat(n); break;
+    }
+  };
+
+  /** @param {Extract<Node, { type: "repeat" }>} n */
+  const repeat = (n) => {
+    const hasGroups = n.lastGroup >= n.firstGroup;
+    const iteration = () => {
+      if (hasGroups) emit({ op: "reset", from: 2 * n.firstGroup, to: 2 * n.lastGroup + 1 });
+      gen(n.body);
+    };
+    for (let i = 0; i < n.min; i++) iteration();
+    if (n.max === n.min) return;
+    // Optional iterations. Only these get the empty check: the spec applies it once min is reached.
+    const mark = nullable(n.body) ? slots++ : -1;
+    const optional = () => {
+      const split = emit({ op: "split", x: -1, y: -1 });
+      const body = prog.length;
+      if (mark >= 0) emit({ op: "mark", slot: mark });
+      iteration();
+      if (mark >= 0) emit({ op: "check", slot: mark });
+      return { split, body };
+    };
+    /** @type {Array<{ split: number, body: number }>} */
+    const exits = [];
+    if (n.max === Infinity) {
+      const loop = optional();
+      emit({ op: "jmp", x: loop.split });
+      exits.push(loop);
+    } else {
+      for (let i = n.min; i < n.max; i++) exits.push(optional());
+    }
+    const end = prog.length;
+    for (const { split, body } of exits) {
+      const s = /** @type {{ x: number, y: number }} */ (prog[split]);
+      [s.x, s.y] = n.greedy ? [body, end] : [end, body];
+    }
+  };
+
+  emit({ op: "save", slot: 0 });
+  gen(ast);
+  emit({ op: "save", slot: 1 });
+  emit({ op: "match" });
+  return { prog, slots };
+}

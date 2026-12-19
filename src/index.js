@@ -1,0 +1,206 @@
+// @ts-check
+// Public API: SteadyRegExp, a drop-in replacement for RegExp whose matching time is linear in the
+// length of the text. Results (match, groups, index, lastIndex, indices) follow the built-in RegExp.
+import { parse } from "./parse.js";
+import { compile } from "./compile.js";
+import { run } from "./vm.js";
+import { RegexError } from "./errors.js";
+
+export { RegexError };
+export { MAX_REPEAT, MAX_DEPTH } from "./parse.js";
+export { MAX_PROGRAM } from "./compile.js";
+
+const FLAG_ORDER = "dgimsuvy";
+
+/** ToLength from the spec: lastIndex can be any value, so clamp it to an integer in [0, 2^53 - 1]. */
+function toLength(/** @type {unknown} */ v) {
+  const n = Math.trunc(Number(v));
+  if (!(n > 0)) return 0;
+  return Math.min(n, Number.MAX_SAFE_INTEGER);
+}
+
+export class SteadyRegExp {
+  /**
+   * @param {string | RegExp | SteadyRegExp} [pattern]
+   * @param {string} [flags]
+   */
+  constructor(pattern, flags) {
+    let source;
+    if (pattern instanceof SteadyRegExp || pattern instanceof RegExp) {
+      source = pattern.source === "(?:)" ? "" : rawSource(pattern);
+      if (flags === undefined) flags = pattern.flags;
+    } else source = pattern === undefined ? "" : String(pattern);
+    flags = flags === undefined ? "" : String(flags);
+
+    for (const f of flags) {
+      if (!FLAG_ORDER.includes(f) || flags.indexOf(f) !== flags.lastIndexOf(f)) {
+        throw new RegexError(source, flags, "Invalid flags", "syntax");
+      }
+    }
+    if (flags.includes("v")) {
+      if (flags.includes("u")) throw new RegexError(source, flags, "Invalid flags", "syntax");
+      throw new RegexError(source, flags, "the v flag (unicode sets) is not supported yet", "unsupported");
+    }
+    /** @private */ this._source = source;
+    /** @private */ this._flags = [...FLAG_ORDER].filter((f) => flags.includes(f)).join("");
+    const has = (/** @type {string} */ f) => this._flags.includes(f);
+    const parsed = parse(source, { i: has("i"), m: has("m"), s: has("s"), u: has("u") }, flags);
+    const { prog, slots } = compile(parsed.ast, parsed.groupCount, source, flags);
+    /** @private */ this._prog = prog;
+    /** @private */ this._slotCount = slots;
+    /** @private */ this._groupCount = parsed.groupCount;
+    /** @private */ this._names = parsed.names;
+    /** Writable, like RegExp's. Used by exec when the g or y flag is set. */
+    this.lastIndex = 0;
+    /** Instruction visits by every exec so far: the engine's unit of work, used by the linear-time tests. */
+    this.stats = { steps: 0 };
+  }
+
+  static get [Symbol.species]() {
+    return SteadyRegExp;
+  }
+
+  get source() {
+    return escapeSource(this._source);
+  }
+  get flags() { return this._flags; }
+  get hasIndices() { return this._flags.includes("d"); }
+  get global() { return this._flags.includes("g"); }
+  get ignoreCase() { return this._flags.includes("i"); }
+  get multiline() { return this._flags.includes("m"); }
+  get dotAll() { return this._flags.includes("s"); }
+  get unicode() { return this._flags.includes("u"); }
+  get unicodeSets() { return false; }
+  get sticky() { return this._flags.includes("y"); }
+
+  /** Size of the compiled program. Matching costs at most a few visits per instruction per character. */
+  get programSize() {
+    return this._prog.length;
+  }
+
+  toString() {
+    return `/${this.source}/${this.flags}`;
+  }
+
+  /**
+   * Same contract as RegExp.prototype.exec (RegExpBuiltinExec in the spec).
+   * @param {unknown} string
+   * @returns {RegExpExecArray | null}
+   */
+  exec(string) {
+    const input = String(string);
+    const globalOrSticky = this.global || this.sticky;
+    let lastIndex = toLength(this.lastIndex);
+    if (!globalOrSticky) lastIndex = 0;
+    if (lastIndex > input.length) {
+      if (globalOrSticky) this.lastIndex = 0;
+      return null;
+    }
+    const slots = run(this._prog, this._slotCount, input, lastIndex, this.sticky, this.unicode, this.stats);
+    if (!slots) {
+      if (globalOrSticky) this.lastIndex = 0;
+      return null;
+    }
+    if (globalOrSticky) this.lastIndex = slots[1];
+    return this._result(input, slots);
+  }
+
+  /** @param {string} input @param {Int32Array} slots */
+  _result(input, slots) {
+    const span = (/** @type {number} */ k) => (slots[2 * k] >= 0 && slots[2 * k + 1] >= 0 ? [slots[2 * k], slots[2 * k + 1]] : undefined);
+    /** @type {any} */
+    const result = [];
+    for (let k = 0; k <= this._groupCount; k++) {
+      const s = span(k);
+      result.push(s ? input.slice(s[0], s[1]) : undefined);
+    }
+    result.index = slots[0];
+    result.input = input;
+    result.groups = this._groupsOf((k) => result[k]);
+    if (this.hasIndices) {
+      /** @type {any} */
+      const indices = [];
+      for (let k = 0; k <= this._groupCount; k++) indices.push(span(k));
+      indices.groups = this._groupsOf((k) => indices[k]);
+      result.indices = indices;
+    }
+    return /** @type {RegExpExecArray} */ (result);
+  }
+
+  /**
+   * The groups object: null prototype, names in order of first appearance. With duplicate names
+   * (allowed in different alternatives), the value comes from whichever group took part.
+   * @param {(k: number) => unknown} value
+   */
+  _groupsOf(value) {
+    if (this._names.length === 0) return undefined;
+    const groups = Object.create(null);
+    for (const { name, index } of this._names) {
+      if (!(name in groups) || groups[name] === undefined) groups[name] = value(index);
+    }
+    return groups;
+  }
+
+  /** @param {unknown} string */
+  test(string) {
+    return this.exec(string) !== null;
+  }
+
+  // The String methods (replace, split, match, matchAll, search) use the built-in, generic algorithms
+  // from RegExp.prototype. Those only call this object's exec, flags and lastIndex; no built-in
+  // regex matching runs. That gives exact RegExp behaviour for "$1"-style replacements, split limits
+  // and empty matches without writing them twice.
+  /** @param {string} s */
+  [Symbol.match](s) {
+    return RegExp.prototype[Symbol.match].call(this, s);
+  }
+  /** @param {string} s */
+  [Symbol.matchAll](s) {
+    return RegExp.prototype[Symbol.matchAll].call(this, s);
+  }
+  /** @param {string} s @param {string | ((substring: string, ...args: any[]) => string)} r */
+  [Symbol.replace](s, r) {
+    return RegExp.prototype[Symbol.replace].call(this, s, /** @type {any} */ (r));
+  }
+  /** @param {string} s */
+  [Symbol.search](s) {
+    return RegExp.prototype[Symbol.search].call(this, s);
+  }
+  /** @param {string} s @param {number} [limit] */
+  [Symbol.split](s, limit) {
+    return RegExp.prototype[Symbol.split].call(this, s, limit);
+  }
+}
+
+/** The pattern as the user wrote it, recovered from RegExp's escaped `source`. @param {RegExp | SteadyRegExp} re */
+function rawSource(re) {
+  return re instanceof SteadyRegExp ? re._source : re.source;
+}
+
+/**
+ * EscapePattern from the spec, as the built-in RegExp does it: a source that can be pasted between
+ * slashes. "/" and line terminators are escaped; the empty pattern becomes "(?:)".
+ * @param {string} src
+ */
+function escapeSource(src) {
+  if (src === "") return "(?:)";
+  let out = "";
+  let inClass = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") {
+      out += c + (src[i + 1] ?? "");
+      i++;
+      continue;
+    }
+    if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    if (c === "/" && !inClass) out += "\\/";
+    else if (c === "\n") out += "\\n";
+    else if (c === "\r") out += "\\r";
+    else if (c === "\u2028") out += "\\u2028";
+    else if (c === "\u2029") out += "\\u2029";
+    else out += c;
+  }
+  return out;
+}

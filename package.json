@@ -1,0 +1,13 @@
+{
+  "name": "steady-regex",
+  "version": "0.1.0",
+  "description": "A JavaScript regex engine that cannot be frozen: linear-time matching, same results as RegExp.",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": { "steady": "bin/steady.js" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" },
+  "license": "MIT"
+}

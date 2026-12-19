@@ -6,10 +6,13 @@
 Syneto side by side, each in its own worker. (Locally: serve the repository root with any static server, for example
 `npx serve .`, and open `/docs/`.)
 
+Also included: a **playground** (live matches, both engines, ReDoS check, growth chart), a **ReDoS scanner** for
+JavaScript/TypeScript projects that proves each finding by timing, and a **performance profiler**. See "Developer tools".
+
 **Discipline: Precision.**
 
 ```
-npm test          # runs the full suite: 194 tests, about 20 seconds, no dependencies to install
+npm test          # runs the full suite: 211 tests, about 25 seconds, no dependencies to install
 ```
 
 Requires Node.js 22 or newer (developed and tested on Node 26). There is nothing to install: Syneto uses only
@@ -83,6 +86,60 @@ node bin/syneto.js --help
 | Cloudflare outage, 2019 | `.*(?:.*=.*)` | 100,000 | > 5 s (stopped) | 42 ms |
 | Trailing whitespace | `\s+$` | 100,001 | > 5 s (stopped) | 45 ms |
 
+## Developer tools
+
+Three tools are built on Syneto's public API, without changes to the engine. All are covered by
+`test/tools.test.js`.
+
+### Playground: https://syneto.vercel.app/docs/playground.html
+
+Type a pattern and text. Matches and every group are highlighted as you type, both engines run side by side
+in workers (the built-in one is stopped if it hangs), and the page says whether their results are identical.
+The ReDoS check explains any risky shape in the pattern, and the growth test runs the pattern on longer and longer
+inputs, plots both engines' time against input length, and exports the report as Markdown, JSON or CSV.
+
+### ReDoS scanner: `node bin/syneto-scan.js [PATH...]`
+
+Finds every regex in JavaScript and TypeScript files (`/literals/` and `RegExp("...")` calls), looks for the
+shapes that make backtracking engines slow, and then **proves** each risk: it times the built-in `RegExp` on a
+generated attack input of growing length, in a worker that is stopped at a time limit. Only a measured slowdown
+is reported as confirmed. Each finding gives the file, line and column, why it is slow, the attack that proved it,
+a suggested fix, and whether Syneto runs the pattern unchanged. It exits with status 1 when anything is confirmed,
+so it can run in CI. Options: `--all` (also unconfirmed shapes), `--no-confirm` (fast, no timing), `--json`.
+
+```
+test/fixtures/scan/app.js:3:10  /^(\w+\s?)*$/  EXPONENTIAL (confirmed)
+  The loop (\w+\s?)* contains the loop \w+, and both can match the same run of \w. ...
+  Proof: on "a" × 26 + "!" (27 characters), RegExp took 585 ms; growth: exponential. Syneto: 453 steps.
+  Fix: Remove the nesting so each character can be matched only one way, ... or run the pattern with Syneto.
+  Syneto runs this pattern unchanged: new SynetoRegExp("^(\\w+\\s?)*$")
+```
+
+The four shapes it looks for (after Weideman et al., CIAA 2016): **nested** loops that can match the same text
+(`(a+)+`, exponential), **overlapping** alternatives in a loop (`(a|aa)+`, exponential), **adjacent** loops that
+can trade characters (`\d+\d+`, polynomial), and an **unanchored** leading loop followed by something that can
+fail (`\s+$`, quadratic). The shape rules over-approximate on purpose; timing decides. Run on a real 85-file
+TypeScript project, it checked 378 regexes in 3.5 seconds and confirmed 5 quadratic ones, such as `/(\d+)$/`
+(181 ms on 16,000 digits followed by a non-digit), while three suspected shapes did not slow down and were left out.
+
+### Performance profiler: `node bin/syneto-profile.js PATTERN`
+
+Runs one pattern on inputs of growing length and reports, per length, Syneto's VM steps and time and the
+built-in `RegExp`'s time, then how each grows (the exponent k in time ≈ length^k). Without `--pump`, the input is
+the worst case found by the scanner's analysis. `--format md|json|csv` and `--out FILE` export the report.
+
+```
+node bin/syneto-profile.js "\s+$"
+| Length | Syneto steps | Steps per character | Syneto time | RegExp time |
+| 16,001 | 127,999 | 8.0 | 7.47 ms | 188 ms |
+Syneto: linear (work grows like length^1).
+Built-in RegExp: quadratic (time grows like length^1.99).
+```
+
+One thing the tools showed: in Chrome, V8 sometimes switches to an experimental linear-time engine after too much
+backtracking, so `\s+$` runs fast there while it is quadratic in Node. That fallback only covers patterns its
+engine supports; the name check `^(\w+\s?)*$`, with a group in a loop, still hangs Chrome.
+
 ## How correctness is checked
 
 "Linear time" is easy to claim and "same results as RegExp" is easy to get almost right, so both are tested
@@ -97,6 +154,7 @@ far beyond hand-written examples.
 | `test/modifiers.test.js` | ES2025 flag modifiers `(?i:…)`, `(?-i:…)`, `(?m:…)`, `(?s:…)`. |
 | `test/v8-deviations.test.js` | Four places where V8 disagrees with the ECMAScript specification (below). |
 | `test/cli.test.js` | The command-line tool, run as a real process. |
+| `test/tools.test.js` | Regex extraction from JS/TS source (strings, comments, templates, division), the ReDoS shape analysis on vulnerable and safe look-alike patterns, growth classification, report formats, the scanner on fixture files against the real `RegExp`, and both tools' command lines. |
 
 During development the differential test also ran on **1,120,000 random patterns**: the last 620,000 with
 lookarounds, the last 300,000 also with the `v` flag. The final runs found no difference except the V8 bugs below. Along the way it found two real bugs in Syneto, both fixed and
@@ -269,6 +327,10 @@ src/casefold.js      generated from Unicode 17 CaseFolding.txt
 src/emoji.js         generated from Unicode 17 emoji sequence files (properties of strings for v)
 src/errors.js        RegexError (a SyntaxError with a code)
 bin/syneto.js        grep-style command-line tool
+src/tools/           scanner, analyzer, profiler (built on the public API only)
+bin/syneto-scan.js   ReDoS scanner for JS/TS projects
+bin/syneto-profile.js  growth profiler with Markdown/JSON/CSV reports
+docs/                attack demo and playground (the live site)
 examples/attacks.js  the ReDoS patterns used by tests, benchmark and demo
 bench/               redos.js (vs RegExp), speed.js (ordinary throughput)
 test/                the suite; test/support has the random generators and the comparison harness

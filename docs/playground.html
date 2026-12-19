@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syneto playground: test a regex, check it for ReDoS, measure how it grows</title>
+<meta name="description" content="Write a regular expression, see its matches and groups live, compare the built-in RegExp with Syneto, check the pattern for ReDoS risks and measure how its running time grows.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body class="pg">
+<header class="top">
+  <a class="brand" href="./">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 20 L10 20 L13 12 L17 26 L20 16 L29 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Syneto</span>
+  </a>
+  <nav class="nav">
+    <a href="./">Attack demo</a>
+    <a href="./playground.html" aria-current="page">Playground</a>
+    <a href="https://github.com/David07-ade/syneto">GitHub</a>
+  </nav>
+</header>
+
+<main class="pg-main">
+  <section class="pg-intro">
+    <h1>Playground</h1>
+    <p class="lede">Type a pattern and some text. Matches and groups update as you type, both engines run side by side,
+      the pattern is checked for ReDoS shapes, and the growth test measures how its running time grows with longer input.</p>
+  </section>
+
+  <div class="pg-grid">
+    <section class="pg-inputs" aria-label="Pattern and text">
+      <label class="field">
+        <span>Pattern</span>
+        <div class="pattern">
+          <span class="slash">/</span><input id="pattern" spellcheck="false" autocomplete="off" value="(?<year>\d{4})-(?<month>\d\d)-(?<day>\d\d)"><span class="slash">/</span><input id="flags" class="flags" spellcheck="false" autocomplete="off" value="g" aria-label="Flags">
+        </div>
+      </label>
+      <p class="error" id="error" role="alert" hidden></p>
+      <label class="field">
+        <span>Text</span>
+        <textarea id="text" rows="9" spellcheck="false">Kickoff 2026-12-18 at 18:00 UTC.
+Deadline 2026-12-21, results 2027-01-08.
+Not a date: 2026-1-8.</textarea>
+      </label>
+      <div class="examples">
+        <span>Try:</span>
+        <button type="button" data-p="^(\w+\s?)*$" data-f="" data-t="Ada Lovelace">A name check (ReDoS)</button>
+        <button type="button" data-p="(?<=\$)(\d+)(?:\.(\d\d))?" data-f="g" data-t="Coffee $4.50, cake $3, tip $1.25">Prices (lookbehind)</button>
+        <button type="button" data-p="[\p{RGI_Emoji}--\q{👍}]" data-f="gv" data-t="Nice 👍 work 🎉 from 🇳🇬 👨‍👩‍👧">Emoji (v flag)</button>
+        <button type="button" data-p="\s+$" data-f="" data-t="trailing spaces   ">Trim (quadratic)</button>
+      </div>
+    </section>
+
+    <section class="pg-results" aria-label="Results">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Matches</h2>
+          <span class="count" id="count"></span>
+        </div>
+        <pre class="highlight" id="highlight" aria-live="polite"></pre>
+        <div class="groups" id="groups"></div>
+      </div>
+
+      <div class="panel engines-row">
+        <div>
+          <h2>Syneto</h2>
+          <p class="metric" id="synetoMetric">–</p>
+        </div>
+        <div>
+          <h2>Built-in <code>RegExp</code></h2>
+          <p class="metric" id="nativeMetric">–</p>
+        </div>
+        <p class="agree" id="agree"></p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>ReDoS check</h2><span class="badge" id="riskBadge"></span></div>
+        <div id="risk"></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel growth" aria-label="Growth test">
+    <div class="panel-head">
+      <h2>Growth test</h2>
+      <button type="button" class="run small" id="growthRun">Run growth test</button>
+    </div>
+    <p class="note" id="growthNote">Runs the pattern on longer and longer inputs (the worst case from the ReDoS check, or your text repeated)
+      and plots how long each engine takes. The built-in engine is stopped after 3 seconds.</p>
+    <div id="chart" class="chart"></div>
+    <div id="growthTable"></div>
+    <div class="exports" id="exports" hidden>
+      <span>Download the report:</span>
+      <button type="button" data-format="md">Markdown</button>
+      <button type="button" data-format="json">JSON</button>
+      <button type="button" data-format="csv">CSV</button>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">Syneto · Code Olympics Winter 2026, Precision lane · <a href="https://github.com/David07-ade/syneto">github.com/David07-ade/syneto</a></footer>
+<script type="module" src="playground.js"></script>
+</body>
+</html>

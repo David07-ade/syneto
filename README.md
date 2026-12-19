@@ -2,9 +2,9 @@
 
 **A JavaScript regular expression engine that cannot be frozen.**
 
-**Try it:** the demo page (`docs/`) runs a ReDoS attack through the built-in `RegExp` and through Syneto side by
-side. Run it locally with any static server from the repository root, for example
-`npx serve .` and open `/docs/`, or see the live link in the submission.
+**Try it live: https://syneto.vercel.app**: the demo runs a ReDoS attack through the built-in `RegExp` and through
+Syneto side by side, each in its own worker. (Locally: serve the repository root with any static server, for example
+`npx serve .`, and open `/docs/`.)
 
 **Discipline: Precision.**
 
